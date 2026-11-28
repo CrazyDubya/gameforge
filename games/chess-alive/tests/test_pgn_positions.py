@@ -7,8 +7,9 @@ from pathlib import Path
 import sys
 import unittest
 ATTEMPTS=[]
+ACTIVE=False  # audit hooks cannot be removed; only block sockets while this class runs
 def guard(event,args):
-    if event in {'socket.connect','socket.getaddrinfo','socket.bind','socket.sendto'}:
+    if ACTIVE and event in {'socket.connect','socket.getaddrinfo','socket.bind','socket.sendto'}:
         ATTEMPTS.append(event)
         raise RuntimeError('Network forbidden')
 sys.addaudithook(guard)
@@ -23,6 +24,14 @@ def setup(fen,moves):
     for san in moves:assert game.make_move_san(san)
     return game
 class PgnPositionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        global ACTIVE
+        ACTIVE=True
+    @classmethod
+    def tearDownClass(cls):
+        global ACTIVE
+        ACTIVE=False
     def assert_roundtrip(self,game):
         text=game.to_pgn()
         parsed=chess.pgn.read_game(io.StringIO(text))
