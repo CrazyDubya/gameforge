@@ -21,3 +21,18 @@ See README.md for full refactoring plan.
 __all__ = []
 
 # Future exports will be added here as modules are created
+
+# The monolithic module core/game_state.py is shadowed by this package, so
+# `from core.game_state import GameState` fails. Load the module by path and
+# re-export its public names until the migration finishes.
+import importlib.util as _ilu
+import sys as _sys
+from pathlib import Path as _Path
+
+_legacy_path = _Path(__file__).resolve().parent.parent / "game_state.py"
+_spec = _ilu.spec_from_file_location("core._game_state_legacy", _legacy_path)
+_legacy = _ilu.module_from_spec(_spec)
+_sys.modules["core._game_state_legacy"] = _legacy
+_spec.loader.exec_module(_legacy)
+GameState = _legacy.GameState
+__all__ = ["GameState"]
