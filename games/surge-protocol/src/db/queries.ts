@@ -549,11 +549,16 @@ export async function getCharacterInventory(
 ): Promise<CharacterInventory[]> {
   const result = await db
     .prepare(
-      `SELECT ci.*, id.name as item_name, id.item_type, id.rarity
+      `SELECT ci.*,
+              ci.item_definition_id as item_id,
+              ci.equipped_slot IS NOT NULL as is_equipped,
+              id.name as item_name, id.description as item_description,
+              id.item_type, id.rarity, id.weight_kg, id.base_price,
+              id.max_stack_size, id.has_durability, id.max_durability
        FROM character_inventory ci
-       JOIN item_definitions id ON ci.item_id = id.id
+       JOIN item_definitions id ON ci.item_definition_id = id.id
        WHERE ci.character_id = ?
-       ORDER BY ci.is_equipped DESC, id.item_type, id.name`
+       ORDER BY is_equipped DESC, id.item_type, id.name`
     )
     .bind(characterId)
     .all<CharacterInventory & { item_name: string; item_type: string; rarity: string }>();

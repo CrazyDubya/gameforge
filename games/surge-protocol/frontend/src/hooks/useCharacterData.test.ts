@@ -25,7 +25,7 @@ const mockCharacterResponse = {
     handle: 'shadow_runner',
     legal_name: 'John Doe',
     street_name: 'Shadow',
-    omni_deliver_id: 'OD-12345',
+    omnideliver_id: 'OD-12345',
     current_tier: 2,
     carrier_rating: 4.5,
     current_xp: 1500,

@@ -61,7 +61,7 @@ export interface CharacterDetail {
   legal_name: string;
   street_name?: string;
   handle: string;
-  omni_deliver_id: string;
+  omnideliver_id: string;
   current_tier: number;
   carrier_rating: number;
   current_xp: number;
@@ -78,7 +78,7 @@ export interface CharacterDetail {
 export interface CharacterStats {
   attributes: Record<string, number>;
   skills: Record<string, number>;
-  rating: {
+  rating?: {
     current: number;
     tier: number;
     totalDeliveries: number;
@@ -152,6 +152,66 @@ export interface SelectCharacterResponse {
 }
 
 // =============================================================================
+// TYPES - Raw backend rows (snake_case, as returned by src/api/character)
+// =============================================================================
+
+interface RawStats {
+  attributes: Array<{ code: string; effective_value: number }>;
+  skills: Array<{ code: string; current_level: number }>;
+  equipped: Array<{
+    equipped_slot: string;
+    item_id: string;
+    name: string;
+    item_type: string;
+    rarity: string;
+  }>;
+  conditions: Array<{
+    id: string;
+    condition_id: string;
+    name: string;
+    effect_description: string | null;
+    current_stacks: number;
+  }>;
+}
+
+interface RawInventoryItem {
+  id: string;
+  item_id: string;
+  item_name: string;
+  item_description: string | null;
+  item_type: string;
+  rarity: string;
+  quantity: number;
+  max_stack_size: number;
+  weight_kg: number;
+  base_price: number;
+  has_durability: number;
+  current_durability: number | null;
+  max_durability: number;
+  equipped_slot: string | null;
+}
+
+interface RawInventory {
+  items: RawInventoryItem[];
+  finances: {
+    primary_currency_balance: number;
+    total_earned_career: number;
+  } | null;
+}
+
+interface RawStanding {
+  faction_id: string;
+  faction_name: string;
+  faction_type: string;
+  current_value: number;
+  current_tier: string | null;
+  is_member: number;
+}
+
+// The backend has no carry limit yet, so use the inventory store's default.
+const DEFAULT_CARRY_CAPACITY = 100;
+
+// =============================================================================
 // SERVICE
 // =============================================================================
 
@@ -199,21 +259,79 @@ export const characterService = {
    * Get full character stats (attributes, skills, equipped, conditions)
    */
   async getStats(characterId: string): Promise<CharacterStats> {
-    return api.get(`/characters/${characterId}/stats`);
+    const raw = await api.get<RawStats>(`/characters/${characterId}/stats`);
+    return {
+      attributes: Object.fromEntries(raw.attributes.map((a) => [a.code, a.effective_value])),
+      skills: Object.fromEntries(raw.skills.map((s) => [s.code, s.current_level])),
+      equipped: raw.equipped.map((e) => ({
+        slot: e.equipped_slot,
+        itemId: e.item_id,
+        itemName: e.name,
+        itemType: e.item_type,
+        rarity: e.rarity,
+      })),
+      conditions: raw.conditions.map((c) => ({
+        id: c.id,
+        conditionId: c.condition_id,
+        name: c.name,
+        effectDescription: c.effect_description ?? '',
+        stackCount: c.current_stacks,
+        isActive: true,
+      })),
+    };
   },
 
   /**
    * Get character inventory and finances
    */
   async getInventory(characterId: string): Promise<InventoryResponse> {
-    return api.get(`/characters/${characterId}/inventory`);
+    const raw = await api.get<RawInventory>(`/characters/${characterId}/inventory`);
+    return {
+      inventory: raw.items.map((i) => ({
+        id: i.id,
+        itemId: i.item_id,
+        name: i.item_name,
+        description: i.item_description ?? undefined,
+        itemType: i.item_type,
+        rarity: i.rarity,
+        quantity: i.quantity,
+        maxStack: i.max_stack_size,
+        weight: i.weight_kg,
+        baseValue: i.base_price,
+        condition: i.has_durability ? i.current_durability ?? i.max_durability : undefined,
+        maxCondition: i.has_durability ? i.max_durability : undefined,
+        isEquipped: i.equipped_slot !== null,
+        equippedSlot: i.equipped_slot ?? undefined,
+      })),
+      capacity: {
+        used: raw.items.reduce((sum, i) => sum + i.weight_kg * i.quantity, 0),
+        max: DEFAULT_CARRY_CAPACITY,
+      },
+      finances: raw.finances
+        ? {
+            credits: raw.finances.primary_currency_balance,
+            creditsLifetime: raw.finances.total_earned_career,
+            escrowHeld: 0,
+          }
+        : undefined,
+    };
   },
 
   /**
    * Get character faction standings
    */
   async getFactions(characterId: string): Promise<{ factions: FactionStanding[] }> {
-    return api.get(`/characters/${characterId}/factions`);
+    const raw = await api.get<{ standings: RawStanding[] }>(`/characters/${characterId}/factions`);
+    return {
+      factions: raw.standings.map((s) => ({
+        factionId: s.faction_id,
+        name: s.faction_name,
+        factionType: s.faction_type,
+        reputation: s.current_value,
+        tier: s.current_tier ?? 'NEUTRAL',
+        isMember: s.is_member === 1,
+      })),
+    };
   },
 };
 

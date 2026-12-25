@@ -3,7 +3,7 @@
  */
 
 import { useState } from 'preact/hooks';
-import { useLocation, Link } from 'wouter-preact';
+import { useLocation, Link, Redirect } from 'wouter-preact';
 import { authStore, isAuthenticated } from '@/stores/authStore';
 import { authService } from '@/api/authService';
 import styles from './Register.module.css';
@@ -35,8 +35,7 @@ export function Register() {
 
   // Redirect if already authenticated
   if (isAuthenticated.value) {
-    setLocation('/select-character');
-    return null;
+    return <Redirect to="/select-character" />;
   }
 
   const passwordStrength = getPasswordStrength(password);

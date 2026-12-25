@@ -7,7 +7,7 @@
 
 import { Hono } from 'hono';
 import { nanoid } from 'nanoid';
-import { authMiddleware, type AuthVariables } from '../middleware/auth';
+import { authMiddleware, type AuthVariables } from '../../middleware/auth';
 import { getAlgorithmCommentary, type RatingChange } from '../../game/mechanics/rating';
 
 type Bindings = {
@@ -84,10 +84,12 @@ app.get('/messages', async (c) => {
 
   return c.json({
     success: true,
-    messages: messages.results.map((m) => ({
-      ...m,
-      metadata: m.metadata ? JSON.parse(m.metadata as string) : {},
-    })),
+    data: {
+      messages: messages.results.map((m) => ({
+        ...m,
+        metadata: m.metadata ? JSON.parse(m.metadata as string) : {},
+      })),
+    },
   });
 });
 
@@ -124,11 +126,13 @@ app.get('/history', async (c) => {
 
   return c.json({
     success: true,
-    messages: messages.results,
-    pagination: {
-      limit,
-      offset,
-      total: countResult?.total || 0,
+    data: {
+      messages: messages.results,
+      pagination: {
+        limit,
+        offset,
+        total: countResult?.total || 0,
+      },
     },
   });
 });
@@ -220,13 +224,15 @@ app.post('/messages/:id/respond', async (c) => {
 
   return c.json({
     success: true,
-    repChange,
-    followUp: {
-      id: followUpId,
-      content: followUpContent,
-      tone: followUpTone,
-      createdAt: now,
-      acknowledged: false,
+    data: {
+      repChange,
+      followUp: {
+        id: followUpId,
+        content: followUpContent,
+        tone: followUpTone,
+        createdAt: now,
+        acknowledged: false,
+      },
     },
   });
 });
@@ -300,9 +306,11 @@ app.get('/standing', async (c) => {
 
   return c.json({
     success: true,
-    standing,
-    recentChanges: recentChanges.results,
-    commentary,
+    data: {
+      standing,
+      recentChanges: recentChanges.results,
+      commentary,
+    },
   });
 });
 
@@ -329,7 +337,9 @@ app.get('/directives', async (c) => {
 
   return c.json({
     success: true,
-    directives: directives.results,
+    data: {
+      directives: directives.results,
+    },
   });
 });
 

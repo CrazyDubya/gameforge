@@ -48,7 +48,7 @@ export function useCharacterData() {
         handle: charData.handle,
         legalName: charData.legal_name,
         streetName: charData.street_name,
-        omniDeliverId: charData.omni_deliver_id,
+        omniDeliverId: charData.omnideliver_id,
         currentTier: charData.current_tier,
         carrierRating: charData.carrier_rating,
         currentXp: charData.current_xp,

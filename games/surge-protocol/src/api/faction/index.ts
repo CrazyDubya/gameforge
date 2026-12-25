@@ -85,8 +85,7 @@ factionRoutes.get('/', async (c) => {
         name: faction.name,
         factionType: faction.faction_type,
         description: faction.description,
-        isJoinable: faction.is_joinable === 1,
-        isHostileDefault: faction.is_hostile_default === 1,
+        isJoinable: faction.joinable_by_player === 1,
         activeWars: activeWars?.count ?? 0,
       };
     })

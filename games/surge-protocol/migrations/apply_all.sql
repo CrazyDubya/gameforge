@@ -5034,3 +5034,100 @@ INSERT OR IGNORE INTO condition_definitions (id, code, name, condition_type, sev
 ('cond-panicked', 'PANICKED', 'Panicked', 'MENTAL', 3, 0, 15),
 ('cond-enraged', 'ENRAGED', 'Enraged', 'MENTAL', 2, 0, 20),
 ('cond-withdrawal', 'WITHDRAWAL', 'Withdrawal', 'ADDICTION', 3, 0, 3600);
+
+-- Algorithm Tables
+-- Manages Algorithm messages, responses, standing, and directives
+
+-- Algorithm messages sent to characters
+CREATE TABLE IF NOT EXISTS algorithm_messages (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  tone TEXT NOT NULL CHECK (tone IN ('neutral', 'approving', 'disappointed', 'urgent', 'cryptic', 'threatening')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  acknowledged INTEGER NOT NULL DEFAULT 0,
+  acknowledged_at TEXT,
+  response_variant TEXT CHECK (response_variant IN ('compliant', 'questioning', 'defiant', 'silent')),
+  response_text TEXT,
+  source TEXT NOT NULL DEFAULT 'system',
+  metadata TEXT DEFAULT '{}'
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_messages_character ON algorithm_messages(character_id);
+CREATE INDEX IF NOT EXISTS idx_algorithm_messages_unack ON algorithm_messages(character_id, acknowledged) WHERE acknowledged = 0;
+
+-- Character's standing with the Algorithm
+CREATE TABLE IF NOT EXISTS algorithm_standing (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  algorithm_rep INTEGER NOT NULL DEFAULT 50,
+  trust_level INTEGER NOT NULL DEFAULT 1,
+  compliance_rate REAL NOT NULL DEFAULT 50.0,
+  total_messages INTEGER NOT NULL DEFAULT 0,
+  days_connected INTEGER NOT NULL DEFAULT 1,
+  last_interaction TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Algorithm reputation changes log
+CREATE TABLE IF NOT EXISTS algorithm_rep_changes (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_rep_changes_character ON algorithm_rep_changes(character_id);
+
+-- Algorithm directives (objectives/commands)
+CREATE TABLE IF NOT EXISTS algorithm_directives (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 0,
+  completed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT,
+  completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_directives_character ON algorithm_directives(character_id);
+CREATE INDEX IF NOT EXISTS idx_algorithm_directives_active ON algorithm_directives(character_id, completed, expires_at);
+
+-- Insert initial welcome message for new characters (trigger handled by application)
+
+-- Accounts and faction wars
+-- Both tables are queried by the API but were never created by a migration.
+
+-- Login accounts (src/api/auth, src/middleware/admin.ts).
+-- characters.player_id holds users.id.
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  display_name TEXT,
+  role TEXT NOT NULL DEFAULT 'USER',
+  is_active INTEGER NOT NULL DEFAULT 1, -- BOOLEAN
+  last_login TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Wars between factions (src/api/faction)
+CREATE TABLE IF NOT EXISTS faction_wars (
+  id TEXT PRIMARY KEY,
+  attacker_faction_id TEXT NOT NULL REFERENCES factions(id),
+  defender_faction_id TEXT NOT NULL REFERENCES factions(id),
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  attacker_score INTEGER NOT NULL DEFAULT 0,
+  defender_score INTEGER NOT NULL DEFAULT 0,
+  winner_faction_id TEXT REFERENCES factions(id),
+  durable_object_id TEXT,
+  started_at TEXT DEFAULT (datetime('now')),
+  ends_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_faction_wars_status ON faction_wars(status);

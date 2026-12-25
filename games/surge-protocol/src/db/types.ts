@@ -217,8 +217,7 @@ export interface Faction {
   territory_description: string | null;
   leader_npc_id: string | null;
   headquarters_location_id: string | null;
-  is_joinable: number;
-  is_hostile_default: number;
+  joinable_by_player: number;
   created_at: string;
   updated_at: string;
 }

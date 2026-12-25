@@ -395,7 +395,7 @@ characterRoutes.get('/:id/stats', async (c) => {
   // Get skills
   const skills = await c.env.DB
     .prepare(
-      `SELECT sd.code, sd.name, cs.current_level, cs.xp_invested
+      `SELECT sd.code, sd.name, cs.current_level, cs.current_xp
        FROM character_skills cs
        JOIN skill_definitions sd ON cs.skill_id = sd.id
        WHERE cs.character_id = ?`
@@ -406,10 +406,10 @@ characterRoutes.get('/:id/stats', async (c) => {
   // Get equipped items
   const equipped = await c.env.DB
     .prepare(
-      `SELECT ci.equipped_slot, id.name, id.item_type, id.rarity
+      `SELECT ci.equipped_slot, id.id as item_id, id.name, id.item_type, id.rarity
        FROM character_inventory ci
-       JOIN item_definitions id ON ci.item_id = id.id
-       WHERE ci.character_id = ? AND ci.is_equipped = 1`
+       JOIN item_definitions id ON ci.item_definition_id = id.id
+       WHERE ci.character_id = ? AND ci.equipped_slot IS NOT NULL`
     )
     .bind(characterId)
     .all();
@@ -417,10 +417,10 @@ characterRoutes.get('/:id/stats', async (c) => {
   // Get active conditions
   const conditions = await c.env.DB
     .prepare(
-      `SELECT cc.*, cd.name, cd.effect_description
+      `SELECT cc.*, cd.name, cd.description as effect_description
        FROM character_conditions cc
        JOIN condition_definitions cd ON cc.condition_id = cd.id
-       WHERE cc.character_id = ? AND cc.is_active = 1`
+       WHERE cc.character_id = ? AND cc.is_paused = 0`
     )
     .bind(characterId)
     .all();
@@ -497,11 +497,11 @@ characterRoutes.get('/:id/factions', async (c) => {
 
   const standings = await c.env.DB
     .prepare(
-      `SELECT cr.*, f.name as faction_name, f.faction_type, f.is_hostile_default
+      `SELECT cr.*, f.name as faction_name, f.faction_type
        FROM character_reputations cr
        JOIN factions f ON cr.faction_id = f.id
        WHERE cr.character_id = ?
-       ORDER BY cr.reputation_value DESC`
+       ORDER BY cr.current_value DESC`
     )
     .bind(characterId)
     .all();

@@ -54,12 +54,10 @@ export interface AlgorithmDirective {
 // =============================================================================
 
 interface MessagesResponse {
-  success: boolean;
   messages: AlgorithmMessage[];
 }
 
 interface HistoryResponse {
-  success: boolean;
   messages: AlgorithmMessage[];
   pagination: {
     limit: number;
@@ -69,19 +67,16 @@ interface HistoryResponse {
 }
 
 interface RespondResponse {
-  success: boolean;
   repChange: number;
   followUp: AlgorithmMessage;
 }
 
 interface StandingResponse {
-  success: boolean;
   standing: AlgorithmStanding;
   recentChanges: AlgorithmRepChange[];
 }
 
 interface DirectivesResponse {
-  success: boolean;
   directives: AlgorithmDirective[];
 }
 
@@ -94,7 +89,7 @@ export const algorithmService = {
    * Get pending (unacknowledged) messages
    */
   async getMessages(): Promise<MessagesResponse> {
-    return api.get<MessagesResponse>('/api/algorithm/messages');
+    return api.get<MessagesResponse>('/algorithm/messages');
   },
 
   /**
@@ -106,14 +101,14 @@ export const algorithmService = {
     if (options?.offset) params.set('offset', options.offset.toString());
 
     const query = params.toString();
-    return api.get<HistoryResponse>(`/api/algorithm/history${query ? `?${query}` : ''}`);
+    return api.get<HistoryResponse>(`/algorithm/history${query ? `?${query}` : ''}`);
   },
 
   /**
    * Respond to a message
    */
   async respond(messageId: string, variant: ResponseVariant, text?: string): Promise<RespondResponse> {
-    return api.post<RespondResponse>(`/api/algorithm/messages/${messageId}/respond`, {
+    return api.post<RespondResponse>(`/algorithm/messages/${messageId}/respond`, {
       variant,
       text,
     });
@@ -123,14 +118,14 @@ export const algorithmService = {
    * Get current Algorithm standing
    */
   async getStanding(): Promise<StandingResponse> {
-    return api.get<StandingResponse>('/api/algorithm/standing');
+    return api.get<StandingResponse>('/algorithm/standing');
   },
 
   /**
    * Get active directives
    */
   async getDirectives(): Promise<DirectivesResponse> {
-    return api.get<DirectivesResponse>('/api/algorithm/directives');
+    return api.get<DirectivesResponse>('/algorithm/directives');
   },
 };
 

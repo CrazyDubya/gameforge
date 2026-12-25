@@ -4,7 +4,7 @@
  */
 
 import { useState } from 'preact/hooks';
-import { useLocation } from 'wouter-preact';
+import { useLocation, Redirect } from 'wouter-preact';
 import { Button, Card } from '@components/ui';
 import { characterService } from '@/api/characterService';
 import type { CreateCharacterRequest } from '@/api/characterService';
@@ -71,8 +71,7 @@ export function CharacterCreate() {
 
   // Redirect if not authenticated
   if (!isAuthenticated.value) {
-    setLocation('/login');
-    return null;
+    return <Redirect to="/login" />;
   }
 
   const totalPoints = Object.values(form.attributes).reduce((sum, val) => sum + val, 0);

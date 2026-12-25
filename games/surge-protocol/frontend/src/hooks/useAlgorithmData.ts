@@ -44,9 +44,7 @@ export function useAlgorithmData() {
 
     try {
       const response = await algorithmService.getMessages();
-      if (response.success) {
-        setPendingMessages(response.messages);
-      }
+      setPendingMessages(response.messages);
     } catch (error) {
       setAlgorithmError(error instanceof Error ? error.message : 'Failed to load messages');
     } finally {
@@ -65,14 +63,12 @@ export function useAlgorithmData() {
       const offset = reset ? 0 : algorithmStore.historyPagination.value.offset;
       const response = await algorithmService.getHistory({ limit: 20, offset });
 
-      if (response.success) {
-        if (reset) {
-          setMessageHistory(response.messages);
-        } else {
-          appendMessageHistory(response.messages);
-        }
-        setHistoryPagination(response.pagination);
+      if (reset) {
+        setMessageHistory(response.messages);
+      } else {
+        appendMessageHistory(response.messages);
       }
+      setHistoryPagination(response.pagination);
     } catch (error) {
       setAlgorithmError(error instanceof Error ? error.message : 'Failed to load history');
     } finally {
@@ -105,10 +101,8 @@ export function useAlgorithmData() {
 
     try {
       const response = await algorithmService.getStanding();
-      if (response.success) {
-        setStanding(response.standing);
-        setRecentRepChanges(response.recentChanges);
-      }
+      setStanding(response.standing);
+      setRecentRepChanges(response.recentChanges);
     } catch (error) {
       // Standing errors are non-critical
       console.warn('Failed to load Algorithm standing:', error);
@@ -125,9 +119,7 @@ export function useAlgorithmData() {
 
     try {
       const response = await algorithmService.getDirectives();
-      if (response.success) {
-        setDirectives(response.directives);
-      }
+      setDirectives(response.directives);
     } catch (error) {
       // Directive errors are non-critical
       console.warn('Failed to load directives:', error);
@@ -150,28 +142,24 @@ export function useAlgorithmData() {
     try {
       const response = await algorithmService.respond(messageId, variant, text);
 
-      if (response.success) {
-        // Remove the acknowledged message from pending
-        removePendingMessage(messageId);
+      // Remove the acknowledged message from pending
+      removePendingMessage(messageId);
 
-        // Add the follow-up message
-        addPendingMessage(response.followUp);
+      // Add the follow-up message
+      addPendingMessage(response.followUp);
 
-        // Update rep
-        updateAlgorithmRep(response.repChange);
+      // Update rep
+      updateAlgorithmRep(response.repChange);
 
-        // Add rep change to recent changes
-        addRepChange({
-          id: `rc-${Date.now()}`,
-          source: `${variant} response`,
-          amount: response.repChange,
-          timestamp: new Date().toISOString(),
-        });
+      // Add rep change to recent changes
+      addRepChange({
+        id: `rc-${Date.now()}`,
+        source: `${variant} response`,
+        amount: response.repChange,
+        timestamp: new Date().toISOString(),
+      });
 
-        return true;
-      }
-
-      return false;
+      return true;
     } catch (error) {
       setAlgorithmError(error instanceof Error ? error.message : 'Failed to respond');
       return false;
