@@ -18,6 +18,7 @@ import type {
   MissionStatus,
   ReputationTier,
 } from './types';
+import { getReputationTier, MAX_REPUTATION, MIN_REPUTATION, tierSql } from '../game/factions';
 
 // =============================================================================
 // TRANSACTION HELPER
@@ -386,7 +387,7 @@ export async function getAvailableMissions(
   db: D1Database,
   tier: number,
   _rating: number,
-  limit: number = 10
+  limit: number = 50
 ): Promise<MissionDefinition[]> {
   const result = await db
     .prepare(
@@ -578,57 +579,51 @@ export async function getFactionReputation(
 }
 
 /**
- * Update faction reputation.
+ * The statement that changes a character's reputation, for use in a batch.
+ * `guard` is a SQL condition: nothing changes unless it holds.
  */
+export function reputationStatement(
+  db: D1Database,
+  characterId: string,
+  factionId: string,
+  change: number,
+  guard: { sql: string; params: string[] } = { sql: '1 = 1', params: [] }
+): D1PreparedStatement {
+  const updated = `MAX(${MIN_REPUTATION}, MIN(${MAX_REPUTATION}, current_value + excluded.current_value))`;
+  return db
+    .prepare(
+      `INSERT INTO character_reputations
+         (id, character_id, faction_id, current_value, displayed_value, current_tier,
+          peak_value, lowest_value, total_gained, total_lost, last_change)
+       SELECT id, character_id, faction_id, v, v, ${tierSql('v')},
+              MAX(0, v), MIN(0, v), MAX(0, v), MAX(0, -v), datetime('now')
+       FROM (SELECT ? AS id, ? AS character_id, ? AS faction_id, ? AS v)
+       WHERE ${guard.sql}
+       ON CONFLICT(character_id, faction_id) DO UPDATE SET
+         current_value = ${updated},
+         displayed_value = ${updated},
+         current_tier = ${tierSql(updated)},
+         peak_value = MAX(peak_value, ${updated}),
+         lowest_value = MIN(lowest_value, ${updated}),
+         total_gained = total_gained + excluded.total_gained,
+         total_lost = total_lost + excluded.total_lost,
+         last_change = excluded.last_change,
+         updated_at = excluded.last_change`
+    )
+    .bind(generateId(), characterId, factionId, change, ...guard.params);
+}
+
+/** Change a character's reputation with a faction. */
 export async function updateFactionReputation(
   db: D1Database,
   characterId: string,
   factionId: string,
-  reputationChange: number
+  change: number
 ): Promise<{ newValue: number; newTier: ReputationTier }> {
-  let rep = await getFactionReputation(db, characterId, factionId);
-
-  if (!rep) {
-    // Create new reputation record
-    const id = generateId();
-    await db
-      .prepare(
-        `INSERT INTO character_reputations (id, character_id, faction_id, reputation_value, reputation_tier)
-         VALUES (?, ?, ?, 0, 'NEUTRAL')`
-      )
-      .bind(id, characterId, factionId)
-      .run();
-    rep = await getFactionReputation(db, characterId, factionId);
-  }
-
-  const newValue = Math.max(-100, Math.min(100, (rep?.reputation_value ?? 0) + reputationChange));
-  const newTier = calculateReputationTier(newValue);
-
-  const gainedCol = reputationChange > 0 ? 'lifetime_reputation_gained' : 'lifetime_reputation_lost';
-
-  await db
-    .prepare(
-      `UPDATE character_reputations
-       SET reputation_value = ?,
-           reputation_tier = ?,
-           ${gainedCol} = ${gainedCol} + ?,
-           last_interaction = datetime('now'),
-           updated_at = datetime('now')
-       WHERE character_id = ? AND faction_id = ?`
-    )
-    .bind(newValue, newTier, Math.abs(reputationChange), characterId, factionId)
-    .run();
-
-  return { newValue, newTier };
-}
-
-function calculateReputationTier(value: number): ReputationTier {
-  if (value <= -60) return 'HOSTILE';
-  if (value <= -20) return 'UNFRIENDLY';
-  if (value < 20) return 'NEUTRAL';
-  if (value < 60) return 'FRIENDLY';
-  if (value < 90) return 'ALLIED';
-  return 'REVERED';
+  await reputationStatement(db, characterId, factionId, change).run();
+  const rep = await getFactionReputation(db, characterId, factionId);
+  const newValue = rep?.current_value ?? 0;
+  return { newValue, newTier: getReputationTier(newValue) };
 }
 
 // =============================================================================

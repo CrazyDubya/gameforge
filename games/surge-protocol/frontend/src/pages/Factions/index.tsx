@@ -1,287 +1,117 @@
 /**
- * Factions Page - View and interact with faction standings
- *
- * Displays all factions, player standings, active wars, and membership options.
+ * Factions Page - every faction, and one in detail at /factions/:id
  */
 
-import { useState, useEffect } from 'preact/hooks';
-import { Card, Badge, Button, Skeleton } from '@components/ui';
-import { ReputationDisplay } from '@components/game';
-import { factionService } from '@/api/factionService';
-import type {
-  FactionSummary,
-  FactionDetail,
-  FactionWar,
-  PlayerStanding,
-  ReputationTier,
+import { useCallback, useEffect, useState } from 'preact/hooks';
+import { Link, useParams } from 'wouter-preact';
+import { Badge, Button, Card, Skeleton } from '@components/ui';
+import {
+  factionService,
+  type FactionDetail,
+  type FactionLink,
+  type FactionMember,
+  type FactionSummary,
+  type ReputationTier,
+  type StandingResponse,
 } from '@/api/factionService';
-import { factions as characterFactions } from '@/stores/characterStore';
+import { useCharacterData } from '@/hooks';
+import { toast } from '@/stores/uiStore';
+import { factions as standings, type FactionStanding } from '@/stores/characterStore';
 import styles from './Factions.module.css';
 
-type ViewMode = 'list' | 'detail';
-
-interface FactionWithStanding extends FactionSummary {
-  standing?: PlayerStanding;
-}
+const TIERS: Array<{ tier: ReputationTier; description: string }> = [
+  { tier: 'REVERED', description: '90 and up: 20% extra pay' },
+  { tier: 'ALLIED', description: '60 and up: 10% extra pay' },
+  { tier: 'FRIENDLY', description: '20 and up: join, trusted jobs, 5% extra pay' },
+  { tier: 'NEUTRAL', description: 'Open jobs only' },
+  { tier: 'UNFRIENDLY', description: '-20 and below' },
+  { tier: 'HOSTILE', description: '-60 and below' },
+];
 
 export function Factions() {
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
-  const [factions, setFactions] = useState<FactionWithStanding[]>([]);
-  const [activeWars, setActiveWars] = useState<FactionWar[]>([]);
-  const [selectedFaction, setSelectedFaction] = useState<FactionDetail | null>(null);
-  const [selectedStanding, setSelectedStanding] = useState<PlayerStanding | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const { id } = useParams<{ id?: string }>();
+  const { loadFactions } = useCharacterData();
+  const [factions, setFactions] = useState<FactionSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Load factions on mount
-  useEffect(() => {
-    loadFactions();
-    loadActiveWars();
-  }, []);
-
-  const loadFactions = async () => {
-    setIsLoading(true);
+  const load = useCallback(async () => {
     setError(null);
     try {
-      const response = await factionService.list();
-      // Merge with character faction standings if available
-      const factionsWithStanding = response.factions.map((f) => {
-        const charFaction = characterFactions.value.find(
-          (cf) => cf.factionId === f.id
-        );
-        return {
-          ...f,
-          standing: charFaction
-            ? {
-                reputationValue: charFaction.reputation,
-                reputationTier: charFaction.tier as ReputationTier,
-                isMember: charFaction.isMember,
-              }
-            : undefined,
-        };
-      });
-      setFactions(factionsWithStanding);
+      setFactions((await factionService.list()).factions);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load factions');
-    } finally {
-      setIsLoading(false);
     }
-  };
+  }, []);
 
-  const loadActiveWars = async () => {
-    try {
-      const response = await factionService.getActiveWars();
-      setActiveWars(response.wars);
-    } catch {
-      // Wars are optional, don't show error
-    }
-  };
-
-  const handleSelectFaction = async (factionId: string) => {
-    setIsLoadingDetail(true);
-    setViewMode('detail');
-    try {
-      const [detailResponse, standingResponse] = await Promise.all([
-        factionService.get(factionId),
-        factionService.getStanding(factionId).catch(() => null),
-      ]);
-      setSelectedFaction(detailResponse.faction);
-      setSelectedStanding(standingResponse?.standing || null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load faction');
-      setViewMode('list');
-    } finally {
-      setIsLoadingDetail(false);
-    }
-  };
-
-  const handleBack = () => {
-    setViewMode('list');
-    setSelectedFaction(null);
-    setSelectedStanding(null);
-  };
-
-  const handleJoinFaction = async (factionId: string) => {
-    try {
-      await factionService.join(factionId);
-      // Reload faction data
-      await handleSelectFaction(factionId);
-      await loadFactions();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to join faction');
-    }
-  };
-
-  const handleLeaveFaction = async (factionId: string) => {
-    try {
-      await factionService.leave(factionId);
-      // Reload faction data
-      await handleSelectFaction(factionId);
-      await loadFactions();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to leave faction');
-    }
-  };
-
-  // Loading state
-  if (isLoading) {
-    return (
-      <div class={styles.factions}>
-        <div class={styles.main}>
-          <Skeleton variant="card" height="400px" />
-        </div>
-        <aside class={styles.sidebar}>
-          <Skeleton variant="card" height="200px" />
-          <Skeleton variant="card" height="150px" />
-        </aside>
-      </div>
-    );
-  }
-
-  // Error state
-  if (error && factions.length === 0) {
-    return (
-      <div class={styles.factions}>
-        <Card variant="outlined" padding="lg">
-          <p class={styles.errorText}>Error: {error}</p>
-          <Button variant="secondary" onClick={loadFactions}>
-            Retry
-          </Button>
-        </Card>
-      </div>
-    );
-  }
+  useEffect(() => {
+    load();
+    loadFactions();
+  }, [load, loadFactions]);
 
   return (
     <div class={styles.factions}>
-      {/* Main Content */}
       <div class={styles.main}>
-        {viewMode === 'list' ? (
+        {id ? (
+          <FactionPage key={id} id={id} onChange={loadFactions} />
+        ) : (
           <>
             <header class={styles.header}>
               <h1 class={styles.title}>Factions</h1>
               <p class={styles.subtitle}>
-                Navigate the power structures of Neo-Angeles
+                Do a faction's jobs to earn its trust. Trust brings better pay, and a side to fight on.
               </p>
             </header>
-
-            {/* Faction Grid */}
-            <div class={styles.factionGrid}>
-              {factions.map((faction) => (
-                <FactionCard
-                  key={faction.id}
-                  faction={faction}
-                  onClick={() => handleSelectFaction(faction.id)}
-                />
-              ))}
-            </div>
-          </>
-        ) : (
-          <>
-            {/* Detail View */}
-            <button class={styles.backButton} onClick={handleBack}>
-              <span class={styles.backIcon}>←</span>
-              Back to Factions
-            </button>
-
-            {isLoadingDetail ? (
+            {error ? (
+              <Card variant="outlined" padding="lg">
+                <p class={styles.errorText}>{error}</p>
+                <Button variant="secondary" onClick={load}>Try again</Button>
+              </Card>
+            ) : !factions ? (
               <Skeleton variant="card" height="400px" />
-            ) : selectedFaction ? (
-              <FactionDetailView
-                faction={selectedFaction}
-                standing={selectedStanding}
-                onJoin={() => handleJoinFaction(selectedFaction.id)}
-                onLeave={() => handleLeaveFaction(selectedFaction.id)}
-              />
-            ) : null}
+            ) : (
+              <div class={styles.factionGrid}>
+                {factions.map((faction) => (
+                  <FactionCard
+                    key={faction.id}
+                    faction={faction}
+                    standing={standings.value.find((s) => s.factionId === faction.id)}
+                  />
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>
 
-      {/* Sidebar */}
       <aside class={styles.sidebar}>
-        {/* Overall Reputation Overview */}
-        <Card variant="outlined" padding="md">
-          <h3 class={styles.sidebarTitle}>Reputation Overview</h3>
-          <ReputationDisplay
-            algorithmRep={50}
-            streetRep={characterFactions.value.filter(f => f.tier === 'FRIENDLY' || f.tier === 'ALLIED' || f.tier === 'REVERED').length * 10}
-            corpRep={characterFactions.value.filter(f => f.tier === 'HOSTILE' || f.tier === 'UNFRIENDLY').length * -10}
-            compact
-          />
-        </Card>
-
-        {/* Your Standings Summary */}
         <Card variant="outlined" padding="md">
           <h3 class={styles.sidebarTitle}>Your Standings</h3>
           <div class={styles.standingsList}>
-            {characterFactions.value.length > 0 ? (
-              characterFactions.value.map((faction) => (
-                <div key={faction.factionId} class={styles.standingItem}>
-                  <span class={styles.standingName}>{faction.name}</span>
-                  <div class={styles.standingInfo}>
-                    <span
-                      class={`${styles.standingTier} ${styles[getTierClass(faction.tier)]}`}
-                    >
-                      {faction.tier}
-                    </span>
-                    {faction.isMember && (
-                      <Badge variant="success" size="xs">
-                        Member
-                      </Badge>
-                    )}
-                  </div>
-                </div>
+            {standings.value.length > 0 ? (
+              standings.value.map((s) => (
+                <Link key={s.factionId} href={`/factions/${s.factionId}`} class={styles.standingItem}>
+                  <span class={styles.standingName}>{s.name}</span>
+                  <span class={styles.standingInfo}>
+                    <TierName tier={s.tier} /> {s.reputation}
+                    {s.isMember && <Badge variant="success" size="xs">Member</Badge>}
+                  </span>
+                </Link>
               ))
             ) : (
-              <p class={styles.emptyText}>No faction standings yet</p>
+              <p class={styles.emptyText}>Nobody knows you yet. Finish a job to change that.</p>
             )}
           </div>
         </Card>
 
-        {/* Active Wars */}
         <Card variant="outlined" padding="md">
-          <h3 class={styles.sidebarTitle}>
-            Active Wars
-            {activeWars.length > 0 && (
-              <Badge variant="danger" size="xs" pulse>
-                {activeWars.length}
-              </Badge>
-            )}
-          </h3>
-          <div class={styles.warsList}>
-            {activeWars.length > 0 ? (
-              activeWars.map((war) => (
-                <div key={war.id} class={styles.warItem}>
-                  <div class={styles.warFactions}>
-                    <span class={styles.warFaction}>{war.attacker_name}</span>
-                    <span class={styles.warVs}>vs</span>
-                    <span class={styles.warFaction}>{war.defender_name}</span>
-                  </div>
-                  <div class={styles.warScore}>
-                    <span class={styles.scoreValue}>{war.attacker_score}</span>
-                    <span class={styles.scoreDivider}>:</span>
-                    <span class={styles.scoreValue}>{war.defender_score}</span>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p class={styles.emptyText}>No active wars</p>
-            )}
-          </div>
-        </Card>
-
-        {/* Reputation Legend */}
-        <Card variant="outlined" padding="md">
-          <h3 class={styles.sidebarTitle}>Reputation Tiers</h3>
+          <h3 class={styles.sidebarTitle}>What Standing Means</h3>
           <div class={styles.tierLegend}>
-            <TierLegendItem tier="REVERED" description="Full trust & perks" />
-            <TierLegendItem tier="ALLIED" description="Trusted partner" />
-            <TierLegendItem tier="FRIENDLY" description="Positive relations" />
-            <TierLegendItem tier="NEUTRAL" description="No preference" />
-            <TierLegendItem tier="UNFRIENDLY" description="Distrusted" />
-            <TierLegendItem tier="HOSTILE" description="Enemy" />
+            {TIERS.map(({ tier, description }) => (
+              <div key={tier} class={styles.legendItem}>
+                <TierName tier={tier} />
+                <span class={styles.legendDesc}>{description}</span>
+              </div>
+            ))}
           </div>
         </Card>
       </aside>
@@ -290,208 +120,315 @@ export function Factions() {
 }
 
 // =============================================================================
-// Sub-components
+// List
 // =============================================================================
 
-interface FactionCardProps {
-  faction: FactionWithStanding;
-  onClick: () => void;
+function TierName({ tier }: { tier: string }) {
+  return <span class={`${styles.standingTier} ${styles[tier.toLowerCase()] ?? ''}`}>{tier}</span>;
 }
 
-function FactionCard({ faction, onClick }: FactionCardProps) {
-  const tierClass = faction.standing
-    ? getTierClass(faction.standing.reputationTier)
-    : '';
-
+function FactionIcon({ faction, large }: { faction: { factionType: string; color: string | null }; large?: boolean }) {
   return (
-    <div class={styles.factionCard} onClick={onClick}>
+    <div
+      class={large ? styles.detailIcon : styles.factionIcon}
+      style={{ borderColor: faction.color ?? undefined }}
+      aria-hidden="true"
+    >
+      {ICONS[faction.factionType] ?? '◈'}
+    </div>
+  );
+}
+
+/** Reputation runs from -100 to 100; the middle of the bar is 0. */
+function StandingBar({ value, tier }: { value: number; tier: string }) {
+  return (
+    <div class={styles.standingBar}>
+      <div
+        class={`${styles.standingFill} ${styles[tier.toLowerCase()] ?? ''}`}
+        style={{ width: `${(value + 100) / 2}%` }}
+      />
+    </div>
+  );
+}
+
+function FactionCard({ faction, standing }: { faction: FactionSummary; standing?: FactionStanding }) {
+  return (
+    <Link href={`/factions/${faction.id}`} class={styles.factionCard}>
       <div class={styles.cardHeader}>
-        <div class={styles.factionIcon}>{getFactionIcon(faction.factionType)}</div>
+        <FactionIcon faction={faction} />
         <div class={styles.factionInfo}>
-          <h3 class={styles.factionName}>{faction.name}</h3>
-          <span class={styles.factionType}>{faction.factionType}</span>
+          <h2 class={styles.factionName}>{faction.name}</h2>
+          <span class={styles.factionType}>{faction.factionType.replace('_', ' ')}</span>
         </div>
-        {faction.standing?.isMember && (
-          <Badge variant="success" size="sm">
-            Member
-          </Badge>
-        )}
+        {standing?.isMember && <Badge variant="success" size="sm">Member</Badge>}
       </div>
 
-      {faction.standing && (
-        <div class={styles.cardStanding}>
-          <div class={styles.standingBar}>
-            <div
-              class={`${styles.standingFill} ${styles[tierClass]}`}
-              style={{ width: `${getReputationPercent(faction.standing.reputationValue)}%` }}
-            />
-          </div>
-          <div class={styles.standingMeta}>
-            <span class={`${styles.tierBadge} ${styles[tierClass]}`}>
-              {faction.standing.reputationTier}
-            </span>
-            <span class={styles.repValue}>{faction.standing.reputationValue}</span>
-          </div>
-        </div>
-      )}
+      {faction.tagline && <p class={styles.tagline}>"{faction.tagline}"</p>}
 
-      {faction.activeWars > 0 && (
-        <div class={styles.warIndicator}>
-          <Badge variant="danger" size="xs" pulse>
-            At War ({faction.activeWars})
-          </Badge>
+      {standing && (
+        <div class={styles.cardStanding}>
+          <StandingBar value={standing.reputation} tier={standing.tier} />
+          <div class={styles.standingMeta}>
+            <TierName tier={standing.tier} />
+            <span class={styles.repValue}>{standing.reputation}</span>
+          </div>
         </div>
       )}
 
       <div class={styles.cardFooter}>
-        <span class={styles.viewDetails}>View Details →</span>
+        <span>{faction.districts} {faction.districts === 1 ? 'district' : 'districts'}</span>
+        {faction.isJoinable && <span>Takes members</span>}
+        {faction.activeWars > 0 && <Badge variant="danger" size="xs">At war</Badge>}
       </div>
-    </div>
+    </Link>
   );
 }
 
-interface FactionDetailViewProps {
-  faction: FactionDetail;
-  standing: PlayerStanding | null;
-  onJoin: () => void;
-  onLeave: () => void;
+// =============================================================================
+// One faction
+// =============================================================================
+
+interface FactionData extends FactionDetail {
+  standing: StandingResponse;
+  members: FactionMember[];
 }
 
-function FactionDetailView({ faction, standing, onJoin, onLeave }: FactionDetailViewProps) {
-  const tierClass = standing ? getTierClass(standing.reputationTier) : '';
+function FactionPage({ id, onChange }: { id: string; onChange: () => Promise<void> }) {
+  const [data, setData] = useState<FactionData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [detail, standing, { members }] = await Promise.all([
+        factionService.get(id),
+        factionService.getStanding(id),
+        factionService.getMembers(id),
+      ]);
+      setData({ ...detail, standing, members });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load this faction');
+    }
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const act = async (action: () => Promise<{ message: string }>) => {
+    setIsBusy(true);
+    try {
+      toast.success((await action()).message);
+      setConfirmLeave(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'That did not work');
+    }
+    await Promise.all([load(), onChange()]);
+    setIsBusy(false);
+  };
+
+  const back = (
+    <Link href="/factions" class={styles.backButton}>
+      <span class={styles.backIcon} aria-hidden="true">←</span>
+      All factions
+    </Link>
+  );
+
+  if (error || !data) {
+    return (
+      <>
+        {back}
+        {error ? (
+          <Card variant="outlined" padding="lg">
+            <p class={styles.errorText}>{error}</p>
+            <Button variant="secondary" onClick={load}>Try again</Button>
+          </Card>
+        ) : (
+          <Skeleton variant="card" height="400px" />
+        )}
+      </>
+    );
+  }
+
+  const { faction, standing: response } = data;
+  const { standing, nextTier } = response;
 
   return (
-    <div class={styles.detailView}>
-      {/* Header */}
-      <div class={styles.detailHeader}>
-        <div class={styles.detailIcon}>{getFactionIcon(faction.factionType)}</div>
-        <div class={styles.detailInfo}>
-          <h1 class={styles.detailName}>{faction.name}</h1>
-          <span class={styles.detailType}>{faction.factionType}</span>
-          {faction.headquarters && (
-            <span class={styles.detailHq}>HQ: {faction.headquarters}</span>
-          )}
+    <>
+      {back}
+      <div class={styles.detailView}>
+        <div class={styles.detailHeader}>
+          <FactionIcon faction={faction} large />
+          <div class={styles.detailInfo}>
+            <h1 class={styles.detailName}>{faction.name}</h1>
+            <span class={styles.detailType}>{faction.factionType.replace('_', ' ')}</span>
+            <p class={styles.description}>{faction.description}</p>
+          </div>
         </div>
-        {standing?.isMember && (
-          <Badge variant="success" size="md">
-            Member
-          </Badge>
-        )}
-      </div>
 
-      {/* Description */}
-      {faction.description && (
         <Card variant="outlined" padding="md">
-          <p class={styles.description}>{faction.description}</p>
-        </Card>
-      )}
-
-      {/* Standing */}
-      {standing && (
-        <Card variant="outlined" padding="md">
-          <h3 class={styles.sectionTitle}>Your Standing</h3>
+          <h2 class={styles.sectionTitle}>Your Standing</h2>
           <div class={styles.standingDetail}>
-            <div class={styles.standingProgress}>
-              <div class={styles.standingBar}>
-                <div
-                  class={`${styles.standingFill} ${styles[tierClass]}`}
-                  style={{ width: `${getReputationPercent(standing.reputationValue)}%` }}
-                />
-              </div>
-              <div class={styles.standingLabels}>
-                <span class={`${styles.tierBadge} ${styles[tierClass]}`}>
-                  {standing.reputationTier}
-                </span>
-                <span class={styles.repValue}>{standing.reputationValue} / 100</span>
-              </div>
-            </div>
-            {standing.rank && (
-              <div class={styles.rankInfo}>
-                <span class={styles.rankLabel}>Rank</span>
-                <span class={styles.rankValue}>{standing.rank}</span>
-              </div>
-            )}
-          </div>
-        </Card>
-      )}
-
-      {/* Territory */}
-      {faction.territory && faction.territory.length > 0 && (
-        <Card variant="outlined" padding="md">
-          <h3 class={styles.sectionTitle}>Territory</h3>
-          <div class={styles.territoryList}>
-            {faction.territory.map((t) => (
-              <span key={t} class={styles.territoryTag}>
-                {t}
+            <StandingBar value={standing.reputationValue} tier={standing.reputationTier} />
+            <div class={styles.standingLabels}>
+              <span>
+                <TierName tier={standing.reputationTier} /> {standing.reputationValue}
+                {standing.rank && `, ${standing.rank.toLowerCase()}`}
               </span>
-            ))}
+              {nextTier && (
+                <span class={styles.repValue}>
+                  {nextTier.requiredReputation - standing.reputationValue} more to {nextTier.tier}
+                </span>
+              )}
+            </div>
+            <ul class={styles.perks}>
+              {response.perks.map((perk) => (
+                <li key={perk.tier} class={perk.isUnlocked ? styles.unlocked : undefined}>
+                  <span aria-hidden="true">{perk.isUnlocked ? '✓' : '○'}</span>
+                  <span>
+                    {perk.description}
+                    <small>{perk.isUnlocked ? 'You have this' : `At ${perk.requiredReputation} standing`}</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div class={styles.detailActions}>
+              {standing.isMember ? (
+                confirmLeave ? (
+                  <>
+                    <span class={styles.repValue}>Leaving costs {response.leavePenalty} standing.</span>
+                    <Button variant="danger" size="sm" disabled={isBusy} onClick={() => act(() => factionService.leave(id))}>
+                      Leave anyway
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setConfirmLeave(false)}>Stay</Button>
+                  </>
+                ) : (
+                  <>
+                    <Badge variant="success" size="sm">Member</Badge>
+                    <Button variant="ghost" size="sm" onClick={() => setConfirmLeave(true)}>Leave</Button>
+                  </>
+                )
+              ) : response.canJoin ? (
+                <Button variant="primary" disabled={isBusy} onClick={() => act(() => factionService.join(id))}>
+                  Join {faction.name}
+                </Button>
+              ) : (
+                <span class={styles.repValue}>{response.joinProblem}</span>
+              )}
+            </div>
           </div>
         </Card>
-      )}
 
-      {/* Actions */}
-      <div class={styles.detailActions}>
-        {faction.isJoinable && !standing?.isMember && (
-          <Button variant="primary" onClick={onJoin}>
-            Join Faction
-          </Button>
-        )}
-        {standing?.isMember && (
-          <Button variant="danger" onClick={onLeave}>
-            Leave Faction
-          </Button>
-        )}
+        {data.activeWars.map((war) => (
+          <Card key={war.id} variant="outlined" padding="md">
+            <h2 class={styles.sectionTitle}>At War</h2>
+            <div class={styles.jobRow}>
+              <span>
+                <strong>{war.name}</strong>
+                <small>
+                  {war.attacker.name} {war.attacker.score} to {war.defender.score} {war.defender.name}
+                </small>
+              </span>
+              <Link href="/war" class={styles.textLink}>Go to the war</Link>
+            </div>
+          </Card>
+        ))}
+
+        <Card variant="outlined" padding="md">
+          <h2 class={styles.sectionTitle}>Jobs</h2>
+          {data.jobs.length === 0 ? (
+            <p class={styles.description}>They have no work for couriers right now.</p>
+          ) : (
+            <>
+              {data.jobs.map((job) => (
+                <div key={job.id} class={styles.jobRow}>
+                  <span>
+                    <strong>{job.name}</strong>
+                    <small>
+                      Tier {job.tier}
+                      {job.requiredReputation !== null && `, needs ${job.requiredReputation} standing`}
+                    </small>
+                  </span>
+                  <span class={styles.repValue}>¥{job.pay} · +{job.reputationReward} standing</span>
+                </div>
+              ))}
+              <Link href="/missions" class={styles.textLink}>Open the mission board</Link>
+            </>
+          )}
+        </Card>
+
+        <div class={styles.columns}>
+          <Card variant="outlined" padding="md">
+            <h2 class={styles.sectionTitle}>Friends and Enemies</h2>
+            <Relations label="Allies" factions={data.allies} />
+            <Relations label="Enemies" factions={data.enemies} />
+          </Card>
+          <Card variant="outlined" padding="md">
+            <h2 class={styles.sectionTitle}>Districts</h2>
+            {data.districts.length === 0 && <p class={styles.description}>They hold no ground.</p>}
+            {data.districts.map((d) => (
+              <div key={d.id} class={styles.jobRow}>
+                <span>
+                  <strong>{d.name}</strong>
+                  <small>{d.description}</small>
+                </span>
+              </div>
+            ))}
+          </Card>
+          <Card variant="outlined" padding="md">
+            <h2 class={styles.sectionTitle}>Trusted Couriers</h2>
+            {data.members.length === 0 && <p class={styles.description}>Nobody yet. It could be you.</p>}
+            {data.members.map((m) => (
+              <div key={m.handle} class={styles.jobRow}>
+                <span>
+                  <strong>@{m.handle}</strong>
+                  <small>{m.rank ? m.rank.toLowerCase() : 'not a member'}</small>
+                </span>
+                <span class={styles.repValue}>{m.reputation}</span>
+              </div>
+            ))}
+          </Card>
+          <Card variant="outlined" padding="md">
+            <h2 class={styles.sectionTitle}>Record</h2>
+            <dl class={styles.stats}>
+              <div><dt>Members</dt><dd>{data.stats.members}</dd></div>
+              <div><dt>Wars won</dt><dd>{data.stats.warsWon}</dd></div>
+              <div><dt>Wars lost</dt><dd>{data.stats.warsLost}</dd></div>
+              <div><dt>Your deliveries</dt><dd>{standing.missionsCompleted}</dd></div>
+            </dl>
+          </Card>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
-interface TierLegendItemProps {
-  tier: ReputationTier;
-  description: string;
-}
-
-function TierLegendItem({ tier, description }: TierLegendItemProps) {
+function Relations({ label, factions }: { label: string; factions: FactionLink[] }) {
   return (
-    <div class={styles.legendItem}>
-      <span class={`${styles.legendTier} ${styles[getTierClass(tier)]}`}>{tier}</span>
-      <span class={styles.legendDesc}>{description}</span>
-    </div>
+    <p class={styles.relations}>
+      <span>{label}</span>
+      {factions.length === 0
+        ? 'None'
+        : factions.map((f) => (
+            <Link key={f.id} href={`/factions/${f.id}`} class={styles.textLink}>{f.name}</Link>
+          ))}
+    </p>
   );
 }
 
-// =============================================================================
-// Helpers
-// =============================================================================
-
-function getFactionIcon(type: string): string {
-  const icons: Record<string, string> = {
-    CORPORATION: '◈',
-    GANG: '⚔',
-    SYNDICATE: '◆',
-    GOVERNMENT: '★',
-    UNDERGROUND: '◇',
-    MERCENARY: '⬡',
-    CULT: '☆',
-  };
-  return icons[type] || '◈';
-}
-
-function getTierClass(tier: string): string {
-  const classes: Record<string, string> = {
-    REVERED: 'revered',
-    ALLIED: 'allied',
-    FRIENDLY: 'friendly',
-    NEUTRAL: 'neutral',
-    UNFRIENDLY: 'unfriendly',
-    HOSTILE: 'hostile',
-  };
-  return classes[tier] || 'neutral';
-}
-
-function getReputationPercent(value: number): number {
-  // Reputation is typically -100 to 100, normalize to 0-100 for display
-  return Math.min(100, Math.max(0, (value + 100) / 2));
-}
+const ICONS: Record<string, string> = {
+  MEGACORP: '◈',
+  CORPORATION: '◈',
+  GANG: '⚔',
+  SYNDICATE: '◆',
+  GUILD: '⬡',
+  LAW_ENFORCEMENT: '★',
+  GOVERNMENT: '★',
+  MOVEMENT: '◇',
+  COLLECTIVE: '◉',
+  CULT: '☆',
+};
 
 export default Factions;

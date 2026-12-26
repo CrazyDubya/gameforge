@@ -81,6 +81,9 @@ export interface Mission {
   timeLimit?: number; // in seconds
   deadline?: string; // set while active
   reward: MissionReward;
+  employer?: { id: string; name: string };
+  standingBonus?: number;
+  lockedReason?: string;
   origin?: Location;
   destination?: Location;
 }

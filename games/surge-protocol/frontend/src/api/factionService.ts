@@ -1,214 +1,192 @@
 /**
- * Faction Service - API layer for faction operations
+ * Faction Service - API layer for factions and wars
  *
  * Endpoints:
  * - GET /api/factions - List all factions
- * - GET /api/factions/:id - Get faction details
- * - GET /api/factions/:id/standing - Player's standing
- * - GET /api/factions/:id/members - Faction leaderboard
- * - GET /api/factions/wars/active - Active faction wars
- * - POST /api/factions/wars/:warId/contribute - War contribution
- * - POST /api/factions/:id/join - Join faction
- * - POST /api/factions/:id/leave - Leave faction
+ * - GET /api/factions/:id - Faction details
+ * - GET /api/factions/:id/standing - The character's standing
+ * - GET /api/factions/:id/members - Characters by standing
+ * - POST /api/factions/:id/join, /leave
+ * - GET /api/factions/wars/theater - Wars, districts and what the character can do
+ * - POST /api/factions/wars/:warId/contribute - Run an operation
  */
 
 import { api } from './client';
 
 // =============================================================================
-// TYPES - Factions
+// FACTIONS
 // =============================================================================
 
-export type FactionType =
-  | 'CORPORATION'
-  | 'GANG'
-  | 'SYNDICATE'
-  | 'GOVERNMENT'
-  | 'UNDERGROUND'
-  | 'MERCENARY'
-  | 'CULT';
-
-export type ReputationTier =
-  | 'HOSTILE'
-  | 'UNFRIENDLY'
-  | 'NEUTRAL'
-  | 'FRIENDLY'
-  | 'ALLIED'
-  | 'REVERED';
+export type ReputationTier = 'HOSTILE' | 'UNFRIENDLY' | 'NEUTRAL' | 'FRIENDLY' | 'ALLIED' | 'REVERED';
 
 export interface FactionSummary {
   id: string;
   code: string;
   name: string;
-  factionType: FactionType;
+  tagline: string | null;
+  factionType: string;
+  description: string | null;
+  color: string | null;
   isJoinable: boolean;
   activeWars: number;
+  districts: number;
+}
+
+export interface FactionLink {
+  id: string;
+  name: string;
+  color: string | null;
+}
+
+export interface FactionJob {
+  id: string;
+  name: string;
+  tier: number;
+  pay: number;
+  requiredReputation: number | null;
+  reputationReward: number;
 }
 
 export interface FactionDetail {
-  id: string;
-  code: string;
-  name: string;
-  description?: string;
-  factionType: FactionType;
-  isJoinable: boolean;
-  baseReputation: number;
-  memberCount?: number;
-  territory?: string[];
-  headquarters?: string;
-  created_at: string;
-}
-
-export interface FactionRelationship {
-  factionId: string;
-  factionName: string;
-  relationship: 'ALLIED' | 'FRIENDLY' | 'NEUTRAL' | 'HOSTILE' | 'AT_WAR';
-}
-
-export interface FactionStats {
-  total_members: number;
-  active_members: number;
-  total_reputation_gained: number;
-  wars_won: number;
-  wars_lost: number;
-}
-
-// =============================================================================
-// TYPES - Standing
-// =============================================================================
-
-export interface PlayerStanding {
-  reputationValue: number;
-  reputationTier: ReputationTier;
-  isMember: boolean;
-  rank?: string;
-  contributionPoints?: number;
-  joinedAt?: string;
+  faction: Omit<FactionSummary, 'activeWars' | 'districts'>;
+  allies: FactionLink[];
+  enemies: FactionLink[];
+  activeWars: War[];
+  districts: Array<{ id: string; name: string; description: string | null }>;
+  jobs: FactionJob[];
+  stats: { members: number; warsWon: number; warsLost: number };
 }
 
 export interface FactionPerk {
-  id: string;
-  name: string;
+  tier: ReputationTier;
+  requiredReputation: number;
   description: string;
-  tierRequired: ReputationTier;
   isUnlocked: boolean;
 }
 
-export interface NextTierInfo {
-  tier: ReputationTier;
-  requiredReputation: number;
-  currentProgress: number;
-}
-
 export interface StandingResponse {
-  standing: PlayerStanding;
+  standing: {
+    reputationValue: number;
+    reputationTier: ReputationTier;
+    isMember: boolean;
+    rank: string | null;
+    missionsCompleted: number;
+    totalGained: number;
+    totalLost: number;
+  };
   perks: FactionPerk[];
-  nextTier?: NextTierInfo;
+  nextTier: { tier: ReputationTier; requiredReputation: number } | null;
+  canJoin: boolean;
+  /** Why the character cannot join; null when they can or already have */
+  joinProblem: string | null;
+  leavePenalty: number;
 }
-
-// =============================================================================
-// TYPES - Leaderboard
-// =============================================================================
 
 export interface FactionMember {
-  characterId: string;
   handle: string;
-  rank: string;
-  contributionPoints: number;
-  joinedAt: string;
-}
-
-export interface MembersResponse {
-  members: FactionMember[];
-  total: number;
-  pagination: {
-    limit: number;
-    offset: number;
-    hasMore: boolean;
-  };
+  tier: number;
+  reputation: number;
+  isMember: boolean;
+  rank: string | null;
 }
 
 // =============================================================================
-// TYPES - Wars
+// WARS
 // =============================================================================
 
-export type WarStatus = 'PENDING' | 'ACTIVE' | 'CONCLUDED' | 'CEASEFIRE';
+export interface WarSide extends FactionLink {
+  score: number;
+  /** Points the faction's own forces add each hour */
+  forcesPerHour: number;
+}
 
-export interface FactionWar {
+export interface War {
   id: string;
-  attacker_id: string;
-  attacker_name: string;
-  defender_id: string;
-  defender_name: string;
-  status: WarStatus;
-  started_at: string;
-  ends_at?: string;
-  attacker_score: number;
-  defender_score: number;
-  winner_id?: string;
+  name: string;
+  briefing: string | null;
+  status: 'ACTIVE' | 'CONCLUDED';
+  attacker: WarSide;
+  defender: WarSide;
+  victoryScore: number;
+  winnerId: string | null;
+  startedAt: string;
+  endsAt: string | null;
+  endedAt: string | null;
 }
 
 export interface WarObjective {
   id: string;
   name: string;
-  description: string;
-  objectiveType: string;
-  pointValue: number;
-  controlledBy?: string;
-  contestedBy?: string[];
+  description: string | null;
+  targetPoints: number;
+  bonusPoints: number;
+  attackerPoints: number;
+  defenderPoints: number;
+  capturedBy: string | null;
 }
 
-export interface WarDetailResponse {
-  war: FactionWar;
+export interface TheaterWar extends War {
   objectives: WarObjective[];
-  playerContributions?: {
-    total: number;
-    rank: number;
-    recentActions: Array<{
-      type: string;
-      points: number;
-      timestamp: string;
-    }>;
-  };
+  /** The faction the character fights for */
+  mySide: string | null;
+  cannotFightReason: string | null;
+  myPoints: number;
+  myRank: number | null;
+  topContributors: Array<{ handle: string; factionId: string; points: number }>;
 }
 
-export type ContributionType =
-  | 'COMBAT'
-  | 'SABOTAGE'
-  | 'INTEL'
-  | 'SUPPLY'
-  | 'TERRITORY';
+export type OperationType = 'SUPPLY' | 'INTEL' | 'BLOCKADE' | 'SABOTAGE';
 
-export interface ContributeRequest {
-  contributionType: ContributionType;
-  value: number;
-  objectiveId?: string;
+export interface WarOperation {
+  type: OperationType;
+  name: string;
+  description: string;
+  points: number;
+  cost: number;
+  skill: string | null;
+  /** Percent */
+  successChance: number;
 }
 
-export interface ContributeResponse {
-  contribution: {
+export interface WarEvent {
+  id: string;
+  warId: string;
+  at: string;
+  type: OperationType | 'MISSION';
+  points: number;
+  handle: string;
+  factionName: string;
+  factionColor: string | null;
+  district: string | null;
+  captured: boolean;
+}
+
+export interface Theater {
+  wars: TheaterWar[];
+  districts: Array<{
     id: string;
-    type: ContributionType;
-    value: number;
-    points: number;
-  };
-  factionScore: number;
+    name: string;
+    description: string | null;
+    controlledBy: FactionLink | null;
+    isContested: boolean;
+  }>;
+  events: WarEvent[];
+  pastWars: Array<War & { myPayout: number }>;
+  operations: WarOperation[];
+  cooldownEndsAt: string | null;
+  credits: number;
+  rules: { creditsPerPoint: number; victoryReputation: number; cooldownMinutes: number };
+}
+
+export interface OperationResult {
+  success: boolean;
+  points: number;
+  cost: number;
+  district: string | null;
+  captured: boolean;
   reputationGained: number;
-  message?: string;
-}
-
-// =============================================================================
-// TYPES - Join/Leave
-// =============================================================================
-
-export interface JoinFactionResponse {
-  message: string;
-  rank: string;
-  perksUnlocked: string[];
-}
-
-export interface LeaveFactionResponse {
-  message: string;
-  reputationPenalty: number;
+  factionName: string;
+  roll: { roll: number; total: number; difficulty: number } | null;
 }
 
 // =============================================================================
@@ -216,95 +194,40 @@ export interface LeaveFactionResponse {
 // =============================================================================
 
 export const factionService = {
-  // =========================================================================
-  // Faction Information
-  // =========================================================================
-
-  /**
-   * List all factions
-   */
   async list(): Promise<{ factions: FactionSummary[] }> {
     return api.get('/factions');
   },
 
-  /**
-   * Get detailed faction information
-   */
-  async get(factionId: string): Promise<{
-    faction: FactionDetail;
-    relationships: FactionRelationship[];
-    activeWars: FactionWar[];
-    topContributors: FactionMember[];
-    stats: FactionStats;
-  }> {
+  async get(factionId: string): Promise<FactionDetail> {
     return api.get(`/factions/${factionId}`);
   },
 
-  /**
-   * Get player's standing with a faction
-   */
   async getStanding(factionId: string): Promise<StandingResponse> {
     return api.get(`/factions/${factionId}/standing`);
   },
 
-  /**
-   * Get faction leaderboard/members
-   */
-  async getMembers(
-    factionId: string,
-    options?: { limit?: number; offset?: number }
-  ): Promise<MembersResponse> {
-    const params: Record<string, string> = {};
-    if (options?.limit) params.limit = String(options.limit);
-    if (options?.offset) params.offset = String(options.offset);
-
-    return api.get(`/factions/${factionId}/members`, { params });
+  async getMembers(factionId: string, limit = 10): Promise<{ members: FactionMember[]; total: number }> {
+    return api.get(`/factions/${factionId}/members`, { params: { limit: String(limit) } });
   },
 
-  // =========================================================================
-  // Membership
-  // =========================================================================
-
-  /**
-   * Join a faction
-   */
-  async join(factionId: string): Promise<JoinFactionResponse> {
+  async join(factionId: string): Promise<{ message: string }> {
     return api.post(`/factions/${factionId}/join`);
   },
 
-  /**
-   * Leave a faction (incurs reputation penalty)
-   */
-  async leave(factionId: string): Promise<LeaveFactionResponse> {
+  async leave(factionId: string): Promise<{ message: string; reputationPenalty: number }> {
     return api.post(`/factions/${factionId}/leave`);
   },
 
-  // =========================================================================
-  // Faction Wars
-  // =========================================================================
-
-  /**
-   * Get all active faction wars
-   */
-  async getActiveWars(): Promise<{ wars: FactionWar[] }> {
-    return api.get('/factions/wars/active');
+  async getTheater(): Promise<Theater> {
+    return api.get('/factions/wars/theater');
   },
 
-  /**
-   * Get detailed war information
-   */
-  async getWar(warId: string): Promise<WarDetailResponse> {
-    return api.get(`/factions/wars/${warId}`);
-  },
-
-  /**
-   * Submit a war contribution
-   */
-  async contribute(
+  async runOperation(
     warId: string,
-    data: ContributeRequest
-  ): Promise<ContributeResponse> {
-    return api.post(`/factions/wars/${warId}/contribute`, data);
+    contributionType: OperationType,
+    objectiveId?: string
+  ): Promise<OperationResult> {
+    return api.post(`/factions/wars/${warId}/contribute`, { contributionType, objectiveId });
   },
 };
 

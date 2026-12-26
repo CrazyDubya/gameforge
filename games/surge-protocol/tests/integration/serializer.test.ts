@@ -166,19 +166,17 @@ describe('Save Data Serializer', () => {
     ]);
 
     // Seed reputation
-    env.DB._seed('character_reputation', [
+    env.DB._seed('character_reputations', [
       {
         id: 'rep-1',
         character_id: testCharacterId,
         faction_id: 'faction-corpo',
-        reputation_value: 750,
-        reputation_tier: 'FRIENDLY',
+        current_value: 75,
+        current_tier: 'ALLIED',
         is_member: 0,
-        rank_in_faction: null,
-        missions_completed_for: 12,
-        lifetime_reputation_gained: 800,
-        lifetime_reputation_lost: 50,
-        last_interaction: new Date().toISOString(),
+        total_gained: 80,
+        total_lost: 5,
+        last_change: new Date().toISOString(),
       },
     ]);
 

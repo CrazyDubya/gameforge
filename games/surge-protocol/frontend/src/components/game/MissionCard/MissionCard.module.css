@@ -52,13 +52,35 @@
   margin: 0 0 var(--space-4) 0;
 }
 
+.employer,
+.locked,
+.bonus {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  margin: 0 0 var(--space-2) 0;
+}
+
+.employer {
+  color: var(--accent-algorithm);
+}
+
+.locked {
+  color: var(--accent-warning);
+}
+
+.bonus {
+  color: var(--accent-success);
+}
+
 /* ===========================================
    META INFO
    =========================================== */
 
 .meta {
   display: flex;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
   padding: var(--space-3);
   background: var(--bg-tertiary);
   border-radius: var(--radius-sm);

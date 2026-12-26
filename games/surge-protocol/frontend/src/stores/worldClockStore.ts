@@ -129,7 +129,7 @@ export const isDangerousWeather = computed(() => {
 
 /** Update game time from server */
 export function setGameTime(minutes: number): void {
-  gameTimeMinutes.value = minutes;
+  gameTimeMinutes.value = Math.floor(minutes); // the server sends fractions
   lastSync.value = Date.now();
 }
 

@@ -13,6 +13,9 @@ const NAV_ITEMS = [
 
 export function Navigation() {
   const [location] = useLocation();
+  // Pages inside a section, like /factions/:id, belong to it
+  const isActive = (path: string) =>
+    location === path || (path !== '/' && location.startsWith(`${path}/`));
 
   return (
     <nav class={styles.nav}>
@@ -22,7 +25,7 @@ export function Navigation() {
             <Link
               href={item.path}
               class={`${styles.link} ${
-                location === item.path ? styles.active : ''
+                isActive(item.path) ? styles.active : ''
               }`}
             >
               <span class={styles.icon}>{item.icon}</span>
@@ -30,7 +33,7 @@ export function Navigation() {
                 <span class={styles.label}>{item.label}</span>
                 <span class={styles.description}>{item.description}</span>
               </div>
-              {location === item.path && <span class={styles.indicator} />}
+              {isActive(item.path) && <span class={styles.indicator} />}
             </Link>
           </li>
         ))}

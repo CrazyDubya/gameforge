@@ -27,15 +27,41 @@ FROM characters c, (VALUES ('STEALTH', 3), ('DRIVING', 5), ('HACKING', 2), ('STR
 JOIN skill_definitions sd ON sd.code = v.column1
 WHERE c.handle = 'ghost';
 
-INSERT INTO character_reputations (id, character_id, faction_id, current_value, current_tier, is_member)
-SELECT 'shot-rep-' || v.column1, c.id, v.column1, v.column2, v.column3, v.column4
-FROM characters c, (VALUES ('fact-union', 45, 'FRIENDLY', 1), ('fact-omni', 10, 'NEUTRAL', 0),
-  ('fact-tigers', -35, 'HOSTILE', 0)) v
+INSERT OR REPLACE INTO character_reputations (id, character_id, faction_id, current_value, current_tier, is_member, total_gained, total_lost)
+SELECT 'shot-rep-' || v.column1, c.id, v.column1, v.column2, v.column3, v.column4, max(v.column2, 0), max(-v.column2, 0)
+FROM characters c, (VALUES ('fact-union', 45, 'FRIENDLY', 1), ('fact-trauma', 24, 'FRIENDLY', 0),
+  ('fact-saints', 22, 'FRIENDLY', 0),
+  ('fact-omni', -12, 'NEUTRAL', 0), ('fact-tigers', -35, 'UNFRIENDLY', 0)) v
 WHERE c.handle = 'ghost';
 
-INSERT OR IGNORE INTO faction_wars (id, attacker_faction_id, defender_faction_id, status, attacker_score, defender_score) VALUES
-('shot-w1', 'fact-tigers', 'fact-circuit', 'ACTIVE', 1250, 980),
-('shot-w2', 'fact-union', 'fact-omni', 'ACTIVE', 450, 620);
+-- Two other couriers, one on each side of the Dispatch War
+INSERT OR REPLACE INTO characters (id, player_id, legal_name, handle, current_tier) VALUES
+('shot-c1', 'shot', 'Ines Okafor', 'latchkey', 4), ('shot-c2', 'shot', 'Tomas Reyes', 'suit_and_tie', 5);
+INSERT OR REPLACE INTO character_reputations (id, character_id, faction_id, current_value, current_tier, is_member) VALUES
+('shot-rep-c1', 'shot-c1', 'fact-union', 72, 'ALLIED', 1), ('shot-rep-c2', 'shot-c2', 'fact-omni', 64, 'ALLIED', 0);
+
+-- Rows from older versions of this file
+DELETE FROM faction_wars WHERE id IN ('shot-w1', 'shot-w2');
+UPDATE faction_wars SET status = 'ACTIVE', winner_faction_id = NULL, attacker_score = 450, defender_score = 620,
+  last_tick_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ends_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+5 days', '+4 hours', '+30 minutes')
+WHERE id = 'war-dispatch';
+UPDATE war_objectives SET attacker_points = 120, defender_points = 85, captured_by_faction_id = NULL WHERE id = 'war-dispatch-1';
+UPDATE war_objectives SET attacker_points = 175, defender_points = 60, captured_by_faction_id = NULL WHERE id = 'war-dispatch-2';
+UPDATE war_objectives SET attacker_points = 40, defender_points = 200, captured_by_faction_id = 'fact-omni' WHERE id = 'war-dispatch-3';
+INSERT OR REPLACE INTO war_contributions (id, war_id, character_id, faction_id, objective_id, contribution_type, points, created_at)
+SELECT 'shot-wc-' || v.column1, 'war-dispatch', v.column2, v.column3, v.column4, v.column5, v.column6,
+  strftime('%Y-%m-%dT%H:%M:%SZ', 'now', v.column7)
+FROM (VALUES (1, 'shot-c2', 'fact-omni', 'war-dispatch-3', 'SABOTAGE', 40, '-14 minutes'),
+  (2, 'shot-c1', 'fact-union', 'war-dispatch-2', 'BLOCKADE', 30, '-41 minutes'),
+  (3, 'shot-c2', 'fact-omni', 'war-dispatch-1', 'INTEL', 25, '-3 hours'),
+  (4, 'shot-c1', 'fact-union', 'war-dispatch-1', 'MISSION', 30, '-5 hours')) v;
+
+INSERT OR REPLACE INTO faction_wars (id, name, attacker_faction_id, defender_faction_id, status, attacker_score, defender_score,
+  winner_faction_id, started_at, ends_at, ended_at) VALUES
+('shot-past', 'The Clinic Raids', 'fact-union', 'fact-tigers', 'CONCLUDED', 1040, 715, 'fact-union',
+  '2026-01-01T00:00:00Z', '2026-01-08T00:00:00Z', '2026-01-06T00:00:00Z');
+INSERT INTO war_contributions (id, war_id, character_id, faction_id, contribution_type, points, created_at)
+SELECT 'shot-wc-past', 'shot-past', id, 'fact-union', 'BLOCKADE', 90, '2026-01-05T00:00:00Z' FROM characters WHERE handle = 'ghost';
 
 INSERT INTO algorithm_messages (id, character_id, content, tone)
 SELECT 'shot-msg', id, 'Courier. Your route deviated by 4.2% yesterday. Explain, or do not. Both are data.', 'cryptic'

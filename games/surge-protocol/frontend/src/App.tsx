@@ -85,7 +85,7 @@ export function App() {
           <Route path="/inventory">
             {() => <ProtectedPage component={Inventory} />}
           </Route>
-          <Route path="/factions">
+          <Route path="/factions/:id?">
             {() => <ProtectedPage component={Factions} />}
           </Route>
           <Route path="/war">
