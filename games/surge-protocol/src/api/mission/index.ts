@@ -30,7 +30,12 @@ import {
   getSkillCheckData,
   getEffectiveAttribute,
   addCharacterXP,
+  getAllFactions,
+  reputationStatement,
+  updateFactionReputation,
 } from '../../db';
+import { getPayBonus, getReputationTier, parseReputationMap } from '../../game/factions';
+import { contributeMission } from '../faction/wars';
 import type { CharacterMission, MissionDefinition } from '../../db/types';
 import { updateQuestProgress, startQuestFromTrigger } from '../quests';
 import {
@@ -57,6 +62,7 @@ type Bindings = {
   CACHE: KVNamespace;
   JWT_SECRET: string;
   COMBAT_SESSION: DurableObjectNamespace;
+  WAR_THEATER: DurableObjectNamespace;
 };
 
 // =============================================================================
@@ -282,8 +288,29 @@ async function closeFailedRun(
       )
       .bind(status === 'ABANDONED' ? 1 : 0, run.character_id),
     logEvent(db, run.id, `MISSION_${status}`, { ratingChange }),
+    ...reputationChanges(db, run.character_id, mission?.failure_reputation_penalty),
   ]);
   return ratingChange;
+}
+
+/** Statements for a mission's {faction id: change} column. */
+function reputationChanges(
+  db: D1Database,
+  characterId: string,
+  changes: string | null | undefined
+): D1PreparedStatement[] {
+  return Object.entries(parseReputationMap(changes)).map(([factionId, change]) =>
+    reputationStatement(db, characterId, factionId, change)
+  );
+}
+
+/** The character's standing with every faction they have dealt with. */
+async function getStandings(db: D1Database, characterId: string): Promise<Map<string, number>> {
+  const { results } = await db
+    .prepare('SELECT faction_id, current_value FROM character_reputations WHERE character_id = ?')
+    .bind(characterId)
+    .all<{ faction_id: string; current_value: number }>();
+  return new Map(results.map((r) => [r.faction_id, r.current_value]));
 }
 
 /** The active run, after closing it if its time has run out. */
@@ -393,17 +420,35 @@ missionRoutes.get('/available', async (c) => {
   const activeEvents = await getActiveDistrictEvents(c.env.CACHE, districtId);
   const modifiers = getEffectiveModifiers(activeEvents);
 
-  const vehicle = await getActiveVehicle(c.env.DB, characterId);
+  const [vehicle, factions, standings] = await Promise.all([
+    getActiveVehicle(c.env.DB, characterId),
+    getAllFactions(c.env.DB),
+    getStandings(c.env.DB, characterId),
+  ]);
+  const factionName = (id: string) => factions.find((f) => f.id === id)?.name ?? id;
 
   // Apply event modifiers to missions
   const missions = baseMissions.map(mission => {
     const rewardMod = modifiers.get('MISSION_REWARD') || 1.0;
     const dangerMod = modifiers.get('ROUTE_DANGER') || 1.0;
+    const employer = mission.source_faction_id;
+    const payBonus = employer ? getPayBonus(standings.get(employer) ?? 0) : 0;
+    const missing = Object.entries(parseReputationMap(mission.required_reputation)).find(
+      ([factionId, value]) => (standings.get(factionId) ?? 0) < value
+    );
 
     return {
       ...mission,
+      faction: employer ? { id: employer, name: factionName(employer) } : null,
+      reputation_reward: employer
+        ? parseReputationMap(mission.reputation_rewards)[employer] ?? 0
+        : 0,
+      standing_bonus: payBonus,
+      locked_reason: missing
+        ? `Needs ${missing[1]} standing with ${factionName(missing[0])}. You have ${standings.get(missing[0]) ?? 0}.`
+        : null,
       // Show modified rewards
-      effective_credits: Math.round(mission.base_credits * rewardMod),
+      effective_credits: Math.round(mission.base_credits * rewardMod * (1 + payBonus)),
       effective_xp: Math.round(mission.base_xp * rewardMod),
       // Show danger level modification
       danger_modifier: dangerMod,
@@ -914,8 +959,14 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
   const eventModifiers = getEffectiveModifiers(activeEvents);
   const eventRewardMod = eventModifiers.get('MISSION_REWARD') || 1.0;
 
-  // Apply all multipliers: outcome * time bonus * district events
-  const finalCredits = Math.floor(mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod);
+  const employer = mission.source_faction_id;
+  const standing = employer ? (await getStandings(c.env.DB, characterId)).get(employer) ?? 0 : 0;
+  const standingBonus = getPayBonus(standing);
+
+  // Apply all multipliers: outcome * time bonus * district events * standing with the employer
+  const finalCredits = Math.floor(
+    mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod * (1 + standingBonus)
+  );
   const finalXp = Math.floor(mission.base_xp * xpMultiplier * eventRewardMod);
 
   const status = completion.outcome === 'FAILURE' ? 'FAILED' : 'COMPLETED';
@@ -951,7 +1002,15 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     }, 404);
   }
 
+  const reputationColumn =
+    completion.outcome === 'SUCCESS'
+      ? mission.reputation_rewards
+      : completion.outcome === 'FAILURE'
+        ? mission.failure_reputation_penalty
+        : null;
+
   const payout = [
+    ...reputationChanges(c.env.DB, characterId, reputationColumn),
     c.env.DB
       .prepare(
         `INSERT INTO character_finances (id, character_id, primary_currency_balance, total_earned_career)
@@ -1031,8 +1090,33 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     throw err;
   }
 
+  // A delivery also counts in the employer's war. The courier is already paid,
+  // so a problem here must not fail the request.
+  let war: Awaited<ReturnType<typeof contributeMission>> = null;
+  if (succeeded && employer) {
+    try {
+      war = await contributeMission(c.env, characterId, employer, mission.tier_minimum);
+    } catch (err) {
+      console.error(`Mission ${instanceId} was paid but not counted in the war`, err);
+    }
+  }
+
   // Get updated character
-  const updatedCharacter = await getCharacter(c.env.DB, characterId);
+  const [updatedCharacter, standings, factions] = await Promise.all([
+    getCharacter(c.env.DB, characterId),
+    getStandings(c.env.DB, characterId),
+    getAllFactions(c.env.DB),
+  ]);
+  const reputation = Object.entries(parseReputationMap(reputationColumn)).map(([factionId, change]) => {
+    const value = standings.get(factionId) ?? 0;
+    return {
+      factionId,
+      name: factions.find((f) => f.id === factionId)?.name ?? factionId,
+      change,
+      value,
+      tier: getReputationTier(value),
+    };
+  });
 
   // Build message with event context
   let message = completion.outcome === 'SUCCESS'
@@ -1064,6 +1148,9 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
         newTier: progress.newTier,
         eventBonus: eventRewardMod !== 1.0,
         eventMultiplier: eventRewardMod,
+        standingBonus,
+        reputation,
+        war,
       },
       districtConditions: {
         districtId,
@@ -1941,14 +2028,7 @@ async function processDialogueAction(
     switch (effect.type) {
       case 'MODIFY_REP':
         if (effect.target && typeof effect.value === 'number') {
-          await db
-            .prepare(
-              `INSERT INTO character_faction_standing (id, character_id, faction_id, reputation)
-               VALUES (?, ?, ?, ?)
-               ON CONFLICT(character_id, faction_id) DO UPDATE SET reputation = reputation + ?`
-            )
-            .bind(nanoid(), characterId, effect.target, effect.value, effect.value)
-            .run();
+          await updateFactionReputation(db, characterId, effect.target, effect.value);
           appliedEffects.push({ type: 'REPUTATION', target: effect.target, result: `${effect.value > 0 ? '+' : ''}${effect.value}` });
         }
         break;

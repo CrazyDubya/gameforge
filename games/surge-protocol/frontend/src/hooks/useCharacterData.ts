@@ -68,9 +68,21 @@ async function loadFinances(characterId: string): Promise<void> {
   }
 }
 
-/** Reload what a mission changes: XP, tier, rating and money. */
+async function loadStandings(characterId: string): Promise<void> {
+  try {
+    setFactions((await characterService.getFactions(characterId)).factions);
+  } catch (err) {
+    console.error('Failed to load faction standings:', err);
+  }
+}
+
+/** Reload what a mission changes: XP, tier, rating, money and faction standing. */
 export async function refreshCharacter(characterId: string): Promise<void> {
-  await Promise.all([loadCharacterRow(characterId), loadFinances(characterId)]);
+  await Promise.all([
+    loadCharacterRow(characterId),
+    loadFinances(characterId),
+    loadStandings(characterId),
+  ]);
 }
 
 export function useCharacterData() {
@@ -144,22 +156,7 @@ export function useCharacterData() {
    * Load character faction standings
    */
   const loadFactions = useCallback(async () => {
-    if (!characterId) return;
-
-    try {
-      const { factions: factionData } = await characterService.getFactions(characterId);
-
-      setFactions(factionData.map((f) => ({
-        factionId: f.factionId,
-        name: f.name,
-        factionType: f.factionType,
-        reputation: f.reputation,
-        tier: f.tier,
-        isMember: f.isMember,
-      })));
-    } catch (err) {
-      console.error('Failed to load faction standings:', err);
-    }
+    if (characterId) await loadStandings(characterId);
   }, [characterId]);
 
   /**
@@ -171,9 +168,8 @@ export function useCharacterData() {
     await Promise.all([
       refreshCharacter(characterId),
       loadStats(),
-      loadFactions(),
     ]);
-  }, [loadStats, loadFactions, characterId]);
+  }, [loadStats, characterId]);
 
   /**
    * Refresh character data

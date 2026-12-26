@@ -3,6 +3,7 @@
  * payout, and otherwise says there is no mission.
  */
 
+import { Link } from 'wouter-preact';
 import { Badge, Button, Card } from '@components/ui';
 import { useMissionData } from '@/hooks';
 import { activeMission, lastPayout, lastStepResult } from '@/stores/missionStore';
@@ -57,6 +58,28 @@ export function CurrentMission() {
           </dl>
           {!payout.perfect && (
             <p class={styles.text}>The cargo arrived at {payout.cargoCondition}% condition.</p>
+          )}
+          {payout.reputation.length > 0 && (
+            <ul class={styles.standing}>
+              {payout.reputation.map((r) => (
+                <li key={r.factionId}>
+                  <Link href={`/factions/${r.factionId}`}>{r.name}</Link>{' '}
+                  <span class={r.change > 0 ? styles.up : styles.down}>
+                    {r.change > 0 ? '+' : ''}
+                    {r.change}
+                  </span>{' '}
+                  standing, now {r.value}
+                </li>
+              ))}
+            </ul>
+          )}
+          {payout.war && (
+            <p class={styles.text}>
+              {payout.war.captured
+                ? `Your delivery won ${payout.war.district} in `
+                : `This added ${payout.war.points} points to `}
+              <Link href="/war">{payout.war.warName}</Link>.
+            </p>
           )}
           {payout.tierUp && (
             <p class={styles.tierUp}>You reached Tier {payout.newTier}. New missions are open.</p>

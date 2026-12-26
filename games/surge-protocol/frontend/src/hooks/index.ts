@@ -15,3 +15,4 @@ export { useCombat } from './useCombat';
 export type { CombatAction } from './useCombat';
 
 export { useWarTheater } from './useWarTheater';
+export { useNow } from './useNow';

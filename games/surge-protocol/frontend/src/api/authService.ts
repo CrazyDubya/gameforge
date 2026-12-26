@@ -12,6 +12,7 @@ import { clearAlgorithmData } from '@/stores/algorithmStore';
 import { clearCharacterData } from '@/stores/characterStore';
 import { clearInventoryData } from '@/stores/inventoryStore';
 import { clearMissionData } from '@/stores/missionStore';
+import { clearWarData } from '@/stores/warTheaterStore';
 
 // =============================================================================
 // TYPES
@@ -178,6 +179,7 @@ export const authService = {
       clearMissionData();
       clearInventoryData();
       clearAlgorithmData();
+      clearWarData();
       authStore.setActiveCharacter(characterId, {
         accessToken: response.accessToken,
         refreshToken: response.refreshToken,

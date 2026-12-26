@@ -165,10 +165,10 @@
 
   .list {
     flex-direction: row;
-    overflow-x: auto;
+    flex-wrap: wrap;
     gap: 0;
     padding: var(--space-2);
-    justify-content: space-around;
+    justify-content: center;
   }
 
   .link {

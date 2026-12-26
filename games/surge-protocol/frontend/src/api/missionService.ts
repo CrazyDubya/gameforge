@@ -16,6 +16,7 @@ import type {
   ActiveMission,
   MissionCheckpoint,
   MissionDefinition,
+  Payout,
 } from '@/stores/missionStore';
 import { api } from './client';
 
@@ -40,6 +41,11 @@ interface RawDefinition {
   effective_xp?: number;
   base_credits: number;
   base_xp: number;
+  /** The rest is only on the mission list */
+  faction?: { id: string; name: string } | null;
+  reputation_reward?: number;
+  standing_bonus?: number;
+  locked_reason?: string | null;
 }
 
 interface RawInstance {
@@ -105,6 +111,8 @@ export interface MissionRewards {
   cargoCondition: number;
   tierUp: boolean;
   newTier: number;
+  reputation: Payout['reputation'];
+  war: Payout['war'];
 }
 
 export interface CompleteMissionRequest {
@@ -148,7 +156,10 @@ function toDefinition(raw: RawDefinition): MissionDefinition {
     timeLimit: raw.effective_time_limit ?? raw.time_limit_minutes ?? undefined,
     baseCredits: raw.effective_credits ?? raw.base_credits,
     baseXp: raw.effective_xp ?? raw.base_xp,
-    baseReputation: 0,
+    baseReputation: raw.reputation_reward ?? 0,
+    faction: raw.faction ?? undefined,
+    standingBonus: raw.standing_bonus,
+    lockedReason: raw.locked_reason ?? undefined,
   };
 }
 
@@ -195,10 +206,13 @@ function toActive(
 // =============================================================================
 
 export const missionService = {
-  /** Missions the character's tier can take */
+  /** Missions for the character's tier, with those they cannot take yet last */
   async getAvailable(): Promise<{ missions: MissionDefinition[] }> {
     const raw = await api.get<{ missions: RawDefinition[] }>('/missions/available');
-    return { missions: raw.missions.map(toDefinition) };
+    const missions = raw.missions.map(toDefinition);
+    return {
+      missions: [...missions.filter((m) => !m.lockedReason), ...missions.filter((m) => m.lockedReason)],
+    };
   },
 
   /** The mission in progress. `expired` means one just ran out of time. */

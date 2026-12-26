@@ -6,7 +6,7 @@
  */
 
 import { getSkillCheckData } from '../../db';
-import { calculateSuccessProbability } from '../../game/mechanics/dice';
+import { skillCheckOdds } from '../../game/mechanics/skillCheck';
 
 export interface Checkpoint {
   id: string;
@@ -94,12 +94,7 @@ export async function describeCheckpoints(
       if (cp.checkpoint_type === 'SKILL_CHECK' && !cp.is_completed) {
         const check = await getSkillCheckData(db, characterId, String(data.skill));
         if (check) {
-          // totalBonus already includes the attribute; 10 is the attribute value with no modifier.
-          // A natural 12 always succeeds, so the odds never reach zero.
-          successChance = Math.max(
-            3,
-            Math.round(calculateSuccessProbability(10, 0, check.totalBonus, Number(data.difficulty)))
-          );
+          successChance = skillCheckOdds(check.totalBonus, Number(data.difficulty));
         }
       }
       return { ...cp, checkpoint_data: data, success_chance: successChance };

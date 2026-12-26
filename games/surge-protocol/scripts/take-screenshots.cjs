@@ -148,7 +148,7 @@ async function desktop(browser) {
   const page = await login(browser, DESKTOP);
   const tab = (name) => page.locator('main, #app').getByRole('button', { name }).first().click();
 
-  await shot(page, 'app-dashboard', 'Contested Block Courier');
+  await shot(page, 'app-dashboard', 'Cold Chain');
   await page.goto(`${UI}/missions`);
   await shot(page, 'app-missions', 'Medical Run to Hollows Clinic');
   await page.goto(`${UI}/character`);
@@ -163,23 +163,34 @@ async function desktop(browser) {
   await shot(page, 'app-inventory', 'Lockpick Set');
   await page.goto(`${UI}/factions`);
   await shot(page, 'app-factions', 'Shadow Circuit');
+  await page.goto(`${UI}/factions/fact-union`);
+  await shot(page, 'app-faction-detail', 'Trusted Couriers');
+  await page.goto(`${UI}/factions/fact-saints`);
+  await shot(page, 'app-faction-join', /^Join Digital Saints/);
   await page.goto(`${UI}/algorithm`);
   await shot(page, 'app-algorithm', /Both are data/);
   await tab(/archive/i);
   await shot(page, 'app-algorithm-history', /Forty-one deliveries/);
-  // The page cannot connect to the war WebSocket yet, so OFFLINE is its real state.
+  // "Live" needs the WebSocket, so this also checks the connection
   await page.goto(`${UI}/war`);
-  await shot(page, 'app-war-theater', /offline/i);
+  await page.getByText('The Dispatch War').first().waitFor();
+  await shot(page, 'app-war-theater', /^Live$/);
+  await page.getByRole('button', { name: 'Go' }).first().click(); // supplies: no roll
+  await shot(page, 'app-war-operation', /^Ready in/);
   await page.context().close();
 }
 
 async function mobile(browser) {
   const page = await login(browser, MOBILE);
-  await shot(page, 'mobile-dashboard', 'Contested Block Courier');
+  await shot(page, 'mobile-dashboard', 'Cold Chain');
   await page.goto(`${UI}/missions`);
   await shot(page, 'mobile-missions', 'Medical Run to Hollows Clinic');
   await page.goto(`${UI}/character`);
   await shot(page, 'mobile-character', 'Velocity');
+  await page.goto(`${UI}/factions/fact-union`);
+  await shot(page, 'mobile-faction-detail', 'Trusted Couriers');
+  await page.goto(`${UI}/war`);
+  await shot(page, 'mobile-war-theater', /^Live$/);
   await page.context().close();
 }
 

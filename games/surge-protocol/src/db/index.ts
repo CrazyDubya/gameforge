@@ -38,6 +38,7 @@ export {
   getAllFactions,
   getFactionReputation,
   updateFactionReputation,
+  reputationStatement,
 
   // Inventory
   getCharacterInventory,

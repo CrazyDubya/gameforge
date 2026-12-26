@@ -178,17 +178,13 @@ app.get('/ws/combat/:combatId', async (c) => {
   return stub.fetch(c.req.raw);
 });
 
-app.get('/ws/war/:warId', async (c) => {
-  const id = c.env.WAR_THEATER.idFromName(c.req.param('warId'));
-  const stub = c.env.WAR_THEATER.get(id);
-  return stub.fetch(c.req.raw);
-});
-
-// Global war theater WebSocket - aggregates all active wars
+// Live feed of all faction wars. Read only: wars change through /api/factions/wars.
 app.get('/ws/war-theater', async (c) => {
+  if (c.req.header('Upgrade') !== 'websocket') {
+    return c.text('Expected a WebSocket', 426);
+  }
   const id = c.env.WAR_THEATER.idFromName('global');
-  const stub = c.env.WAR_THEATER.get(id);
-  return stub.fetch(c.req.raw);
+  return c.env.WAR_THEATER.get(id).fetch(c.req.raw);
 });
 
 app.get('/ws/world', async (c) => {
@@ -211,14 +207,6 @@ app.all('/api/world/*', async (c) => {
   const stub = c.env.WORLD_CLOCK.get(id);
   const url = new URL(c.req.url);
   url.pathname = url.pathname.replace('/api/world', '');
-  return stub.fetch(new Request(url.toString(), c.req.raw));
-});
-
-app.all('/api/wars/:warId/*', async (c) => {
-  const id = c.env.WAR_THEATER.idFromName(c.req.param('warId'));
-  const stub = c.env.WAR_THEATER.get(id);
-  const url = new URL(c.req.url);
-  url.pathname = url.pathname.replace(`/api/wars/${c.req.param('warId')}`, '');
   return stub.fetch(new Request(url.toString(), c.req.raw));
 });
 

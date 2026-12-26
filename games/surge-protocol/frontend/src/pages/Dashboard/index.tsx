@@ -24,7 +24,7 @@ import {
   xpToNextTier,
   attributes,
 } from '@/stores/characterStore';
-import { availableMissions, activeMission, canAcceptNew } from '@/stores/missionStore';
+import { availableMissions, openMissions, activeMission, canAcceptNew } from '@/stores/missionStore';
 import { toMission } from '@/utils/missions';
 import styles from './Dashboard.module.css';
 
@@ -92,7 +92,7 @@ export function Dashboard() {
       label: 'Find Missions',
       description: 'Browse available jobs',
       icon: '◈',
-      badge: String(availableMissions.value.length),
+      badge: String(openMissions.value.length),
       badgeVariant: canAcceptNew.value ? 'primary' : 'default',
       onClick: () => navigate('/missions'),
     },
@@ -175,7 +175,7 @@ export function Dashboard() {
         <section class={styles.section}>
           <h2 class={styles.sectionTitle}>
             Available Missions
-            <Badge variant="default" size="xs">{availableMissions.value.length}</Badge>
+            <Badge variant="default" size="xs">{openMissions.value.length}</Badge>
           </h2>
           {isLoadingMissions ? (
             <div class={styles.missionList}>

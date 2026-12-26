@@ -119,7 +119,7 @@ describe('missions', () => {
 
   it('offers tier 1 work to a new courier', async () => {
     const { data } = await call('GET', '/missions/available');
-    expect(data.missions).toHaveLength(3);
+    expect(data.missions.filter((m: any) => !m.locked_reason)).toHaveLength(3);
   });
 
   it('runs a delivery from acceptance to payment', async () => {

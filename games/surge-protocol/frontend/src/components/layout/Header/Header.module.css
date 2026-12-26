@@ -74,8 +74,13 @@
 
 /* Mobile */
 @media (max-width: 640px) {
+  /* The icon is enough here; the name would run under the clock */
   .logoText {
-    font-size: var(--text-lg);
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .logoIcon {

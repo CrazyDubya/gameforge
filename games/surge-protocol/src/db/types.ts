@@ -184,6 +184,9 @@ export interface MissionDefinition {
   distance_km: number | null;
   required_skills: string | null; // JSON {skill code: level}
   required_reputation: string | null; // JSON {faction id: value}
+  source_faction_id: string | null; // who gives out the job
+  reputation_rewards: string | null; // JSON {faction id: change}
+  failure_reputation_penalty: string | null; // JSON {faction id: change}
   rating_reward: number;
   failure_rating_penalty: number;
   damage_penalty_per_percent: number;
@@ -224,11 +227,15 @@ export interface Faction {
   name: string;
   faction_type: FactionType;
   description: string | null;
-  philosophy: string | null;
-  territory_description: string | null;
+  short_name: string | null;
+  tagline: string | null;
   leader_npc_id: string | null;
   headquarters_location_id: string | null;
+  military_power: number;
+  allied_factions: string | null; // JSON array of faction ids
+  enemy_factions: string | null; // JSON array of faction ids
   joinable_by_player: number;
+  colors_primary: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -238,14 +245,12 @@ export interface CharacterReputation {
   id: string;
   character_id: string;
   faction_id: string;
-  reputation_value: number;
-  reputation_tier: ReputationTier;
+  current_value: number; // -100 to 100
+  current_tier: ReputationTier;
   is_member: number;
-  rank_in_faction: string | null;
-  missions_completed_for: number;
-  lifetime_reputation_gained: number;
-  lifetime_reputation_lost: number;
-  last_interaction: string | null;
+  total_gained: number;
+  total_lost: number;
+  last_change: string | null;
   created_at: string;
   updated_at: string;
 }
