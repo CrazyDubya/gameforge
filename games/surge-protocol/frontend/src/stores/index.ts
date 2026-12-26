@@ -370,47 +370,12 @@ export {
 // =============================================================================
 
 export {
-  warTheaterStore,
-  // State
-  factions as warFactions,
-  territories,
-  wars,
-  events,
-  playerContribution,
-  // connected (already exported)
-  selectedTerritory,
+  theater,
+  theaterError,
+  lastOperation,
   selectedWar,
-  // Computed
-  activeWars,
-  brewingWars,
-  contestedTerritories,
-  territoriesByFaction,
-  factionRankings,
-  recentEvents,
-  criticalEvents,
-  selectedTerritoryDetails,
-  selectedWarDetails,
-  // Helpers
-  getFaction,
-  // Actions
-  setFactions as setWarFactions,
-  setTerritories,
-  setWars,
-  addEvent,
-  updateTerritory,
-  updateFaction,
-  updateWar,
-  setPlayerContribution,
-  // setConnected (already exported)
-  selectTerritory,
+  selectedObjective,
   selectWar,
-  handleWarTheaterMessage,
-  // Types
-  type WarStatus,
-  type TerritoryType,
-  type Faction,
-  type Territory,
-  type War,
-  type WarEvent,
-  type PlayerContribution,
+  selectObjective,
+  clearWarData,
 } from './warTheaterStore';

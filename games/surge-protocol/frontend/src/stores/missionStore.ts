@@ -27,6 +27,12 @@ export interface MissionDefinition {
   baseXp: number;
   baseReputation: number;
   riskLevel: string;
+  /** Who gives out the job */
+  faction?: { id: string; name: string };
+  /** Extra pay for good standing with that faction: 0.05 is 5% */
+  standingBonus?: number;
+  /** Why the player cannot take it yet */
+  lockedReason?: string;
 }
 
 export interface MissionInstance {
@@ -86,6 +92,10 @@ export interface Payout {
   cargoCondition: number;
   tierUp: boolean;
   newTier: number;
+  /** Faction standing gained and lost */
+  reputation: Array<{ factionId: string; name: string; change: number; value: number; tier: string }>;
+  /** Set when the delivery counted in a faction war */
+  war: { warName: string; points: number; captured: boolean; district: string | null } | null;
 }
 
 export type MissionStatus =
@@ -110,6 +120,8 @@ export interface MissionFilter {
 // Mission data
 export const availableMissions = signal<MissionDefinition[]>([]);
 export const activeMission = signal<ActiveMission | null>(null);
+/** Missions the player can take now */
+export const openMissions = computed(() => availableMissions.value.filter((m) => !m.lockedReason));
 export const lastStepResult = signal<StepResult | null>(null);
 export const lastPayout = signal<Payout | null>(null);
 export const missionHistory = signal<MissionInstance[]>([]);

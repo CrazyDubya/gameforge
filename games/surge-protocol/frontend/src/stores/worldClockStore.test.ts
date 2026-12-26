@@ -88,6 +88,9 @@ describe('World Clock Store', () => {
 
       setGameTime(1395); // 23:15
       expect(formattedTime.value).toBe('23:15');
+
+      setGameTime(387.434000000000026); // the server sends fractions
+      expect(formattedTime.value).toBe('06:27');
     });
 
     it('should format date correctly', () => {

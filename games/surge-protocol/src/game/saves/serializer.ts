@@ -131,14 +131,12 @@ export interface MissionsChunkData {
 export interface ReputationChunkData {
   factions: Array<{
     faction_id: string;
-    reputation_value: number;
-    reputation_tier: string;
+    current_value: number;
+    current_tier: string;
     is_member: number;
-    rank_in_faction: string | null;
-    missions_completed_for: number;
-    lifetime_reputation_gained: number;
-    lifetime_reputation_lost: number;
-    last_interaction: string | null;
+    total_gained: number;
+    total_lost: number;
+    last_change: string | null;
   }>;
 }
 
@@ -400,21 +398,19 @@ export class SaveDataSerializer {
    */
   async serializeReputation(characterId: string, saveId: string): Promise<SaveDataChunk> {
     const reputation = await this.db
-      .prepare('SELECT * FROM character_reputation WHERE character_id = ?')
+      .prepare('SELECT * FROM character_reputations WHERE character_id = ?')
       .bind(characterId)
       .all<CharacterReputation>();
 
     const data: ReputationChunkData = {
       factions: reputation.results.map(r => ({
         faction_id: r.faction_id,
-        reputation_value: r.reputation_value,
-        reputation_tier: r.reputation_tier,
+        current_value: r.current_value,
+        current_tier: r.current_tier,
         is_member: r.is_member,
-        rank_in_faction: r.rank_in_faction,
-        missions_completed_for: r.missions_completed_for,
-        lifetime_reputation_gained: r.lifetime_reputation_gained,
-        lifetime_reputation_lost: r.lifetime_reputation_lost,
-        last_interaction: r.last_interaction,
+        total_gained: r.total_gained,
+        total_lost: r.total_lost,
+        last_change: r.last_change,
       })),
     };
 

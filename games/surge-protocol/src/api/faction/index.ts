@@ -3,29 +3,32 @@
  *
  * Endpoints:
  * - GET /factions - List all factions
- * - GET /factions/:id - Get faction details
- * - GET /factions/:id/standing - Get player's standing with faction
- * - GET /factions/wars/active - Get active wars
- * - POST /factions/wars/:id/contribute - Submit war contribution
- * - GET /factions/:id/members - Get faction members (leaderboard)
+ * - GET /factions/wars/active - Active wars
+ * - GET /factions/wars/theater - Everything the War Theater shows (auth)
+ * - POST /factions/wars/:warId/contribute - Run an operation in a war (auth)
+ * - GET /factions/:id - Faction details
+ * - GET /factions/:id/standing - The character's standing (auth)
+ * - GET /factions/:id/members - Characters by standing
+ * - POST /factions/:id/join - Join (auth)
+ * - POST /factions/:id/leave - Leave (auth)
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
+import { authMiddleware, requireCharacterMiddleware, type AuthVariables } from '../../middleware/auth';
+import { getAllFactions, getFactionReputation, reputationStatement } from '../../db';
+import type { Faction } from '../../db/types';
 import {
-  authMiddleware,
-  type AuthVariables,
-} from '../../middleware/auth';
-import {
-  getAllFactions,
-  getFactionReputation,
-  updateFactionReputation,
-} from '../../db';
-
-// =============================================================================
-// TYPES & BINDINGS
-// =============================================================================
+  getMemberRank,
+  getNextTier,
+  getPerks,
+  getReputationTier,
+  JOIN_REPUTATION,
+  LEAVE_PENALTY,
+  parseReputationMap,
+} from '../../game/factions';
+import { getTheater, listActiveWars, OPERATIONS, runOperation, WarError, type OperationType } from './wars';
 
 type Bindings = {
   DB: D1Database;
@@ -34,594 +37,338 @@ type Bindings = {
   JWT_SECRET: string;
 };
 
-// =============================================================================
-// VALIDATION SCHEMAS
-// =============================================================================
+type Env = { Bindings: Bindings; Variables: AuthVariables };
 
 const contributeSchema = z.object({
-  contributionType: z.enum(['COMBAT', 'SUPPLY', 'INTEL', 'SABOTAGE', 'MISSION']),
-  value: z.number().int().min(1).max(1000),
-  objectiveId: z.string().optional(),
-  characterName: z.string().optional(),
+  contributionType: z.enum(Object.keys(OPERATIONS) as [OperationType, ...OperationType[]]),
+  objectiveId: z.string().max(64).optional(),
+});
+
+export const factionRoutes = new Hono<Env>();
+
+
+function fail(c: Context, status: 400 | 403 | 404 | 429, code: string, message: string) {
+  return c.json({ success: false, errors: [{ code, message }] }, status);
+}
+
+const ids = (json: string | null): string[] => (json ? (JSON.parse(json) as string[]) : []);
+
+const findFaction = (db: D1Database, id: string) =>
+  db.prepare('SELECT * FROM factions WHERE id = ?').bind(id).first<Faction>();
+
+// =============================================================================
+// FACTION LIST
+// =============================================================================
+
+factionRoutes.get('/', async (c) => {
+  const { results } = await c.env.DB
+    .prepare(
+      `SELECT f.id, f.code, f.name, f.tagline, f.faction_type, f.description, f.colors_primary, f.joinable_by_player,
+              (SELECT COUNT(*) FROM faction_wars
+               WHERE status = 'ACTIVE' AND f.id IN (attacker_faction_id, defender_faction_id)) AS active_wars,
+              (SELECT COUNT(*) FROM regions WHERE controlling_faction_id = f.id) AS districts
+       FROM factions f ORDER BY f.name`
+    )
+    .all<Faction & { active_wars: number; districts: number }>();
+
+  return c.json({
+    success: true,
+    data: {
+      factions: results.map((f) => ({
+        id: f.id,
+        code: f.code,
+        name: f.name,
+        tagline: f.tagline,
+        factionType: f.faction_type,
+        description: f.description,
+        color: f.colors_primary,
+        isJoinable: f.joinable_by_player === 1,
+        activeWars: f.active_wars,
+        districts: f.districts,
+      })),
+      count: results.length,
+    },
+  });
 });
 
 // =============================================================================
-// ROUTES
+// WARS (before /:id, which would match them)
 // =============================================================================
 
-export const factionRoutes = new Hono<{ Bindings: Bindings; Variables: AuthVariables }>();
+factionRoutes.get('/wars/active', async (c) => {
+  const wars = await listActiveWars(c.env.DB);
+  return c.json({ success: true, data: { wars, count: wars.length } });
+});
 
-/**
- * GET /factions
- * List all factions with basic info.
- */
-factionRoutes.get('/', async (c) => {
-  // Try to get from cache first
-  const cached = await c.env.CACHE.get('factions:all', 'json');
-  if (cached) {
-    return c.json({
-      success: true,
-      data: { factions: cached, cached: true },
-    });
+factionRoutes.get('/wars/theater', authMiddleware(), requireCharacterMiddleware(), async (c) =>
+  c.json({ success: true, data: await getTheater(c.env.DB, c.get('characterId')!) })
+);
+
+factionRoutes.post(
+  '/wars/:warId/contribute',
+  authMiddleware(), requireCharacterMiddleware(),
+  zValidator('json', contributeSchema),
+  async (c) => {
+    const { contributionType, objectiveId } = c.req.valid('json');
+    try {
+      const result = await runOperation(
+        c.env,
+        c.get('characterId')!,
+        c.req.param('warId'),
+        contributionType,
+        objectiveId
+      );
+      return c.json({ success: true, data: result });
+    } catch (err) {
+      if (err instanceof WarError) return fail(c, err.status, err.code, err.message);
+      throw err;
+    }
   }
+);
 
-  const factions = await getAllFactions(c.env.DB);
+// =============================================================================
+// ONE FACTION
+// =============================================================================
 
-  // Get war involvement for each faction
-  const factionsWithWars = await Promise.all(
-    factions.map(async (faction) => {
-      const activeWars = await c.env.DB
-        .prepare(
-          `SELECT COUNT(*) as count FROM faction_wars
-           WHERE (attacker_faction_id = ? OR defender_faction_id = ?)
-           AND status = 'ACTIVE'`
-        )
-        .bind(faction.id, faction.id)
-        .first<{ count: number }>();
+factionRoutes.get('/:id', async (c) => {
+  const db = c.env.DB;
+  const faction = await findFaction(db, c.req.param('id'));
+  if (!faction) return fail(c, 404, 'NOT_FOUND', 'Faction not found');
 
-      return {
+  const [factions, activeWars, districts, jobs, stats] = await Promise.all([
+    getAllFactions(db),
+    listActiveWars(db, faction.id),
+    db
+      .prepare('SELECT id, name, description FROM regions WHERE controlling_faction_id = ? ORDER BY name')
+      .bind(faction.id)
+      .all<{ id: string; name: string; description: string | null }>(),
+    db
+      .prepare(
+        `SELECT id, name, tier_requirement, base_pay, required_reputation, reputation_rewards
+         FROM mission_definitions WHERE source_faction_id = ? ORDER BY tier_requirement, base_pay`
+      )
+      .bind(faction.id)
+      .all<{
+        id: string; name: string; tier_requirement: number; base_pay: number;
+        required_reputation: string | null; reputation_rewards: string | null;
+      }>(),
+    db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM character_reputations WHERE faction_id = ? AND is_member = 1) AS members,
+           (SELECT COUNT(*) FROM faction_wars WHERE winner_faction_id = ?) AS wars_won,
+           (SELECT COUNT(*) FROM faction_wars WHERE status = 'CONCLUDED' AND winner_faction_id != ?
+              AND ? IN (attacker_faction_id, defender_faction_id)) AS wars_lost`
+      )
+      .bind(faction.id, faction.id, faction.id, faction.id)
+      .first<{ members: number; wars_won: number; wars_lost: number }>(),
+  ]);
+
+  const named = (json: string | null) =>
+    ids(json).flatMap((id) => {
+      const other = factions.find((f) => f.id === id);
+      return other ? [{ id, name: other.name, color: other.colors_primary }] : [];
+    });
+
+  return c.json({
+    success: true,
+    data: {
+      faction: {
         id: faction.id,
         code: faction.code,
         name: faction.name,
+        tagline: faction.tagline,
         factionType: faction.faction_type,
         description: faction.description,
+        color: faction.colors_primary,
         isJoinable: faction.joinable_by_player === 1,
-        activeWars: activeWars?.count ?? 0,
-      };
-    })
-  );
-
-  // Cache for 5 minutes
-  await c.env.CACHE.put('factions:all', JSON.stringify(factionsWithWars), {
-    expirationTtl: 300,
-  });
-
-  return c.json({
-    success: true,
-    data: {
-      factions: factionsWithWars,
-      count: factionsWithWars.length,
-    },
-  });
-});
-
-/**
- * GET /factions/wars/active
- * Get all active faction wars.
- */
-factionRoutes.get('/wars/active', async (c) => {
-  const wars = await c.env.DB
-    .prepare(
-      `SELECT fw.*,
-              af.name as attacker_name,
-              df.name as defender_name
-       FROM faction_wars fw
-       JOIN factions af ON fw.attacker_faction_id = af.id
-       JOIN factions df ON fw.defender_faction_id = df.id
-       WHERE fw.status = 'ACTIVE'
-       ORDER BY fw.started_at DESC`
-    )
-    .all();
-
-  return c.json({
-    success: true,
-    data: {
-      wars: wars.results,
-      count: wars.results.length,
-    },
-  });
-});
-
-/**
- * GET /factions/:id
- * Get detailed faction information.
- */
-factionRoutes.get('/:id', async (c) => {
-  const factionId = c.req.param('id');
-
-  const faction = await c.env.DB
-    .prepare('SELECT * FROM factions WHERE id = ?')
-    .bind(factionId)
-    .first();
-
-  if (!faction) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NOT_FOUND', message: 'Faction not found' }],
-    }, 404);
-  }
-
-  // Get faction relationships
-  const relationships = await c.env.DB
-    .prepare(
-      `SELECT fr.*, f.name as target_faction_name
-       FROM faction_relationships fr
-       JOIN factions f ON fr.target_faction_id = f.id
-       WHERE fr.source_faction_id = ?`
-    )
-    .bind(factionId)
-    .all();
-
-  // Get active wars
-  const wars = await c.env.DB
-    .prepare(
-      `SELECT fw.*,
-              af.name as attacker_name,
-              df.name as defender_name
-       FROM faction_wars fw
-       JOIN factions af ON fw.attacker_faction_id = af.id
-       JOIN factions df ON fw.defender_faction_id = df.id
-       WHERE (fw.attacker_faction_id = ? OR fw.defender_faction_id = ?)
-       AND fw.status = 'ACTIVE'`
-    )
-    .bind(factionId, factionId)
-    .all();
-
-  // Get top contributors
-  const topContributors = await c.env.DB
-    .prepare(
-      `SELECT c.handle, c.street_name, cr.reputation_value, cr.missions_completed_for
-       FROM character_reputations cr
-       JOIN characters c ON cr.character_id = c.id
-       WHERE cr.faction_id = ?
-       ORDER BY cr.reputation_value DESC
-       LIMIT 10`
-    )
-    .bind(factionId)
-    .all();
-
-  // Get faction stats
-  const stats = await c.env.DB
-    .prepare(
-      `SELECT
-         COUNT(*) as total_members,
-         AVG(reputation_value) as avg_reputation,
-         SUM(missions_completed_for) as total_missions
-       FROM character_reputations
-       WHERE faction_id = ? AND is_member = 1`
-    )
-    .bind(factionId)
-    .first();
-
-  return c.json({
-    success: true,
-    data: {
-      faction,
-      relationships: relationships.results,
-      activeWars: wars.results,
-      topContributors: topContributors.results,
-      stats,
-    },
-  });
-});
-
-/**
- * GET /factions/:id/standing
- * Get the authenticated user's standing with a faction.
- */
-factionRoutes.get('/:id/standing', authMiddleware(), async (c) => {
-  const factionId = c.req.param('id');
-  const characterId = c.get('characterId');
-
-  if (!characterId) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NO_CHARACTER', message: 'No character selected' }],
-    }, 400);
-  }
-
-  const reputation = await getFactionReputation(c.env.DB, characterId, factionId);
-
-  if (!reputation) {
-    // Return default standing for new characters
-    return c.json({
-      success: true,
-      data: {
-        standing: {
-          factionId,
-          characterId,
-          reputationValue: 0,
-          reputationTier: 'NEUTRAL',
-          isMember: false,
-          rankInFaction: null,
-          missionsCompletedFor: 0,
-          lifetimeReputationGained: 0,
-          lifetimeReputationLost: 0,
-          lastInteraction: null,
-        },
       },
-    });
+      allies: named(faction.allied_factions),
+      enemies: named(faction.enemy_factions),
+      activeWars,
+      districts: districts.results,
+      jobs: jobs.results.map((job) => ({
+        id: job.id,
+        name: job.name,
+        tier: job.tier_requirement,
+        pay: job.base_pay,
+        requiredReputation: parseReputationMap(job.required_reputation)[faction.id] ?? null,
+        reputationReward: parseReputationMap(job.reputation_rewards)[faction.id] ?? 0,
+      })),
+      stats: {
+        members: stats?.members ?? 0,
+        warsWon: stats?.wars_won ?? 0,
+        warsLost: stats?.wars_lost ?? 0,
+      },
+    },
+  });
+});
+
+/** Why this character cannot join, or null if they can. */
+async function getJoinProblem(
+  db: D1Database,
+  characterId: string,
+  faction: Faction
+): Promise<{ code: string; message: string } | null> {
+  if (faction.joinable_by_player !== 1) {
+    return { code: 'NOT_JOINABLE', message: `${faction.name} does not take couriers as members.` };
   }
-
-  // Get available perks for current tier
-  const perks = await c.env.DB
+  const reputation = await getFactionReputation(db, characterId, faction.id);
+  if (reputation?.is_member === 1) {
+    return { code: 'ALREADY_MEMBER', message: 'You are already a member.' };
+  }
+  const value = reputation?.current_value ?? 0;
+  if (value < JOIN_REPUTATION) {
+    return {
+      code: 'INSUFFICIENT_REPUTATION',
+      message: `Needs ${JOIN_REPUTATION} standing. You have ${value}.`,
+    };
+  }
+  const { results } = await db
     .prepare(
-      `SELECT * FROM faction_perks
-       WHERE faction_id = ?
-       AND required_reputation_tier <= ?
-       ORDER BY required_reputation_tier ASC`
+      `SELECT f.name, f.id FROM character_reputations cr JOIN factions f ON f.id = cr.faction_id
+       WHERE cr.character_id = ? AND cr.is_member = 1`
     )
-    .bind(factionId, reputation.reputation_tier)
-    .all();
+    .bind(characterId)
+    .all<{ id: string; name: string }>();
+  const rival = results.find((f) => ids(faction.enemy_factions).includes(f.id));
+  return rival
+    ? { code: 'RIVAL_MEMBER', message: `You belong to ${rival.name}, their rival. Leave it first.` }
+    : null;
+}
 
-  // Get next tier requirements
-  const nextTier = getNextTier(reputation.reputation_tier);
-  const nextTierThreshold = getTierThreshold(nextTier);
+factionRoutes.get('/:id/standing', authMiddleware(), requireCharacterMiddleware(), async (c) => {
+  const db = c.env.DB;
+  const characterId = c.get('characterId')!;
+  const faction = await findFaction(db, c.req.param('id'));
+  if (!faction) return fail(c, 404, 'NOT_FOUND', 'Faction not found');
+
+  const [reputation, missions, joinProblem] = await Promise.all([
+    getFactionReputation(db, characterId, faction.id),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS done FROM character_missions cm
+         JOIN mission_definitions md ON md.id = cm.mission_definition_id
+         WHERE cm.character_id = ? AND cm.status = 'COMPLETED' AND md.source_faction_id = ?`
+      )
+      .bind(characterId, faction.id)
+      .first<{ done: number }>(),
+    getJoinProblem(db, characterId, faction),
+  ]);
+  const value = reputation?.current_value ?? 0;
+  const isMember = reputation?.is_member === 1;
 
   return c.json({
     success: true,
     data: {
       standing: {
-        factionId,
-        characterId,
-        reputationValue: reputation.reputation_value,
-        reputationTier: reputation.reputation_tier,
-        isMember: reputation.is_member === 1,
-        rankInFaction: reputation.rank_in_faction,
-        missionsCompletedFor: reputation.missions_completed_for,
-        lifetimeReputationGained: reputation.lifetime_reputation_gained,
-        lifetimeReputationLost: reputation.lifetime_reputation_lost,
-        lastInteraction: reputation.last_interaction,
+        reputationValue: value,
+        reputationTier: getReputationTier(value),
+        isMember,
+        rank: isMember ? getMemberRank(value) : null,
+        missionsCompleted: missions?.done ?? 0,
+        totalGained: reputation?.total_gained ?? 0,
+        totalLost: reputation?.total_lost ?? 0,
       },
-      perks: perks.results,
-      nextTier: nextTier !== reputation.reputation_tier ? {
-        tier: nextTier,
-        requiredReputation: nextTierThreshold,
-        progress: reputation.reputation_value / nextTierThreshold,
-      } : null,
+      perks: getPerks(value),
+      nextTier: getNextTier(value),
+      canJoin: joinProblem === null,
+      joinProblem: isMember ? null : joinProblem?.message ?? null,
+      leavePenalty: LEAVE_PENALTY,
     },
   });
 });
 
-/**
- * GET /factions/:id/members
- * Get faction leaderboard/members.
- */
-factionRoutes.get('/:id/members', async (c) => {
+const pageSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+factionRoutes.get('/:id/members', zValidator('query', pageSchema), async (c) => {
   const factionId = c.req.param('id');
-  const limit = parseInt(c.req.query('limit') ?? '20');
-  const offset = parseInt(c.req.query('offset') ?? '0');
+  const { limit, offset } = c.req.valid('query');
 
-  const members = await c.env.DB
-    .prepare(
-      `SELECT
-         c.id, c.handle, c.street_name, c.carrier_rating, c.current_tier,
-         cr.reputation_value, cr.reputation_tier, cr.rank_in_faction, cr.missions_completed_for
-       FROM character_reputations cr
-       JOIN characters c ON cr.character_id = c.id
-       WHERE cr.faction_id = ?
-       ORDER BY cr.reputation_value DESC
-       LIMIT ? OFFSET ?`
-    )
-    .bind(factionId, limit, offset)
-    .all();
-
-  const totalCount = await c.env.DB
-    .prepare(
-      'SELECT COUNT(*) as count FROM character_reputations WHERE faction_id = ?'
-    )
-    .bind(factionId)
-    .first<{ count: number }>();
+  const [members, count] = await Promise.all([
+    c.env.DB
+      .prepare(
+        `SELECT c.handle, c.current_tier, cr.current_value, cr.is_member
+         FROM character_reputations cr JOIN characters c ON c.id = cr.character_id
+         WHERE cr.faction_id = ? AND (cr.is_member = 1 OR cr.current_value > 0)
+         ORDER BY cr.current_value DESC, c.handle LIMIT ? OFFSET ?`
+      )
+      .bind(factionId, limit, offset)
+      .all<{ handle: string; current_tier: number; current_value: number; is_member: number }>(),
+    c.env.DB
+      .prepare(
+        `SELECT COUNT(*) AS total FROM character_reputations
+         WHERE faction_id = ? AND (is_member = 1 OR current_value > 0)`
+      )
+      .bind(factionId)
+      .first<{ total: number }>(),
+  ]);
+  const total = count?.total ?? 0;
 
   return c.json({
     success: true,
     data: {
-      members: members.results,
-      count: members.results.length,
-      total: totalCount?.count ?? 0,
-      pagination: {
-        limit,
-        offset,
-        hasMore: offset + limit < (totalCount?.count ?? 0),
-      },
+      members: members.results.map((m) => ({
+        handle: m.handle,
+        tier: m.current_tier,
+        reputation: m.current_value,
+        isMember: m.is_member === 1,
+        rank: m.is_member === 1 ? getMemberRank(m.current_value) : null,
+      })),
+      total,
+      pagination: { limit, offset, hasMore: offset + limit < total },
     },
   });
 });
 
-/**
- * POST /factions/wars/:warId/contribute
- * Submit a contribution to an active war.
- */
-factionRoutes.post(
-  '/wars/:warId/contribute',
-  authMiddleware(),
-  zValidator('json', contributeSchema),
-  async (c) => {
-    const warId = c.req.param('warId');
-    const characterId = c.get('characterId');
-    const contribution = c.req.valid('json');
+factionRoutes.post('/:id/join', authMiddleware(), requireCharacterMiddleware(), async (c) => {
+  const db = c.env.DB;
+  const characterId = c.get('characterId')!;
+  const faction = await findFaction(db, c.req.param('id'));
+  if (!faction) return fail(c, 404, 'NOT_FOUND', 'Faction not found');
 
-    if (!characterId) {
-      return c.json({
-        success: false,
-        errors: [{ code: 'NO_CHARACTER', message: 'No character selected' }],
-      }, 400);
-    }
-
-    // Get character's faction affiliation for this war
-    const war = await c.env.DB
-      .prepare(
-        `SELECT * FROM faction_wars WHERE id = ? AND status = 'ACTIVE'`
-      )
-      .bind(warId)
-      .first<{
-        id: string;
-        attacker_faction_id: string;
-        defender_faction_id: string;
-        durable_object_id: string;
-      }>();
-
-    if (!war) {
-      return c.json({
-        success: false,
-        errors: [{ code: 'WAR_NOT_FOUND', message: 'Active war not found' }],
-      }, 404);
-    }
-
-    // Check character's faction standing
-    const attackerRep = await getFactionReputation(
-      c.env.DB,
-      characterId,
-      war.attacker_faction_id
-    );
-    const defenderRep = await getFactionReputation(
-      c.env.DB,
-      characterId,
-      war.defender_faction_id
-    );
-
-    // Determine which side the character is on
-    let factionId: string;
-    if (attackerRep && attackerRep.is_member === 1) {
-      factionId = war.attacker_faction_id;
-    } else if (defenderRep && defenderRep.is_member === 1) {
-      factionId = war.defender_faction_id;
-    } else {
-      // Allow mercenary contributions based on reputation
-      const attackerValue = attackerRep?.reputation_value ?? 0;
-      const defenderValue = defenderRep?.reputation_value ?? 0;
-
-      if (attackerValue > defenderValue && attackerValue >= 20) {
-        factionId = war.attacker_faction_id;
-      } else if (defenderValue > attackerValue && defenderValue >= 20) {
-        factionId = war.defender_faction_id;
-      } else {
-        return c.json({
-          success: false,
-          errors: [{
-            code: 'NO_AFFILIATION',
-            message: 'Must be a member or have FRIENDLY standing with a faction to contribute',
-          }],
-        }, 403);
-      }
-    }
-
-    // Get character name
-    const character = await c.env.DB
-      .prepare('SELECT handle, street_name FROM characters WHERE id = ?')
-      .bind(characterId)
-      .first<{ handle: string | null; street_name: string | null }>();
-
-    // Send contribution to WarTheater Durable Object
-    const doId = c.env.WAR_THEATER.idFromName(war.durable_object_id || warId);
-    const stub = c.env.WAR_THEATER.get(doId);
-
-    const response = await stub.fetch(new Request('http://internal/contribute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        characterId,
-        characterName: contribution.characterName ??
-          character?.street_name ??
-          character?.handle ??
-          'Unknown',
-        factionId,
-        contributionType: contribution.contributionType,
-        value: contribution.value,
-        objectiveId: contribution.objectiveId,
-      }),
-    }));
-
-    const result = await response.json() as {
-      success: boolean;
-      contribution?: unknown;
-      factionScore?: number;
-      error?: string;
-    };
-
-    if (!result.success) {
-      return c.json({
-        success: false,
-        errors: [{ code: 'CONTRIBUTION_FAILED', message: result.error ?? 'Failed to process contribution' }],
-      }, 400);
-    }
-
-    // Update character's faction reputation
-    await updateFactionReputation(c.env.DB, characterId, factionId, Math.ceil(contribution.value * 0.1));
-
-    return c.json({
-      success: true,
-      data: {
-        contribution: result.contribution,
-        factionScore: result.factionScore,
-        reputationGained: Math.ceil(contribution.value * 0.1),
-      },
-    });
-  }
-);
-
-/**
- * POST /factions/:id/join
- * Request to join a faction.
- */
-factionRoutes.post('/:id/join', authMiddleware(), async (c) => {
-  const factionId = c.req.param('id');
-  const characterId = c.get('characterId');
-
-  if (!characterId) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NO_CHARACTER', message: 'No character selected' }],
-    }, 400);
+  const problem = await getJoinProblem(db, characterId, faction);
+  if (problem) {
+    return fail(c, problem.code === 'ALREADY_MEMBER' ? 400 : 403, problem.code, problem.message);
   }
 
-  // Check if faction is joinable
-  const faction = await c.env.DB
-    .prepare('SELECT * FROM factions WHERE id = ?')
-    .bind(factionId)
-    .first<{ id: string; is_joinable: number; name: string }>();
-
-  if (!faction) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NOT_FOUND', message: 'Faction not found' }],
-    }, 404);
-  }
-
-  if (faction.is_joinable !== 1) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NOT_JOINABLE', message: 'This faction is not accepting new members' }],
-    }, 403);
-  }
-
-  // Check current standing
-  const reputation = await getFactionReputation(c.env.DB, characterId, factionId);
-
-  if (reputation?.is_member === 1) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'ALREADY_MEMBER', message: 'Already a member of this faction' }],
-    }, 400);
-  }
-
-  // Check if meets minimum reputation (FRIENDLY = 20+)
-  const repValue = reputation?.reputation_value ?? 0;
-  if (repValue < 20) {
-    return c.json({
-      success: false,
-      errors: [{
-        code: 'INSUFFICIENT_REPUTATION',
-        message: `Need FRIENDLY standing (20+) to join. Current: ${repValue}`,
-      }],
-    }, 403);
-  }
-
-  // Join the faction
-  if (reputation) {
-    await c.env.DB
-      .prepare(
-        `UPDATE character_reputations
-         SET is_member = 1, rank_in_faction = 'INITIATE', updated_at = datetime('now')
-         WHERE character_id = ? AND faction_id = ?`
-      )
-      .bind(characterId, factionId)
-      .run();
-  } else {
-    const { nanoid } = await import('nanoid');
-    await c.env.DB
-      .prepare(
-        `INSERT INTO character_reputations
-         (id, character_id, faction_id, reputation_value, reputation_tier, is_member, rank_in_faction)
-         VALUES (?, ?, ?, 20, 'FRIENDLY', 1, 'INITIATE')`
-      )
-      .bind(nanoid(), characterId, factionId)
-      .run();
-  }
-
-  return c.json({
-    success: true,
-    data: {
-      message: `Welcome to ${faction.name}`,
-      rank: 'INITIATE',
-    },
-  });
-});
-
-/**
- * POST /factions/:id/leave
- * Leave a faction.
- */
-factionRoutes.post('/:id/leave', authMiddleware(), async (c) => {
-  const factionId = c.req.param('id');
-  const characterId = c.get('characterId');
-
-  if (!characterId) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NO_CHARACTER', message: 'No character selected' }],
-    }, 400);
-  }
-
-  const reputation = await getFactionReputation(c.env.DB, characterId, factionId);
-
-  if (!reputation || reputation.is_member !== 1) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NOT_MEMBER', message: 'Not a member of this faction' }],
-    }, 400);
-  }
-
-  // Leave the faction (reputation penalty)
-  await c.env.DB
+  await db
     .prepare(
-      `UPDATE character_reputations
-       SET is_member = 0, rank_in_faction = NULL, reputation_value = reputation_value - 10,
-           updated_at = datetime('now')
+      `UPDATE character_reputations SET is_member = 1, updated_at = datetime('now')
        WHERE character_id = ? AND faction_id = ?`
     )
-    .bind(characterId, factionId)
+    .bind(characterId, faction.id)
     .run();
+
+  return c.json({ success: true, data: { message: `Welcome to ${faction.name}.` } });
+});
+
+factionRoutes.post('/:id/leave', authMiddleware(), requireCharacterMiddleware(), async (c) => {
+  const db = c.env.DB;
+  const characterId = c.get('characterId')!;
+  const factionId = c.req.param('id');
+
+  const member = {
+    sql: 'EXISTS (SELECT 1 FROM character_reputations WHERE character_id = ? AND faction_id = ? AND is_member = 1)',
+    params: [characterId, factionId],
+  };
+  const [, left] = await db.batch([
+    reputationStatement(db, characterId, factionId, -LEAVE_PENALTY, member),
+    db
+      .prepare(
+        'UPDATE character_reputations SET is_member = 0 WHERE character_id = ? AND faction_id = ? AND is_member = 1'
+      )
+      .bind(characterId, factionId),
+  ]);
+  if (!left || left.meta.changes === 0) {
+    return fail(c, 400, 'NOT_MEMBER', 'You are not a member of this faction.');
+  }
 
   return c.json({
     success: true,
-    data: {
-      message: 'You have left the faction',
-      reputationPenalty: -10,
-    },
+    data: { message: 'You have left the faction.', reputationPenalty: -LEAVE_PENALTY },
   });
 });
-
-// =============================================================================
-// HELPER FUNCTIONS
-// =============================================================================
-
-type ReputationTier = 'HOSTILE' | 'UNFRIENDLY' | 'NEUTRAL' | 'FRIENDLY' | 'ALLIED' | 'REVERED';
-
-function getNextTier(currentTier: ReputationTier): ReputationTier {
-  const tiers: ReputationTier[] = ['HOSTILE', 'UNFRIENDLY', 'NEUTRAL', 'FRIENDLY', 'ALLIED', 'REVERED'];
-  const currentIndex = tiers.indexOf(currentTier);
-  return currentIndex < tiers.length - 1 ? tiers[currentIndex + 1]! : currentTier;
-}
-
-function getTierThreshold(tier: ReputationTier): number {
-  const thresholds: Record<ReputationTier, number> = {
-    HOSTILE: -60,
-    UNFRIENDLY: -20,
-    NEUTRAL: 0,
-    FRIENDLY: 20,
-    ALLIED: 60,
-    REVERED: 90,
-  };
-  return thresholds[tier];
-}

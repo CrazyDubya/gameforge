@@ -1,148 +1,93 @@
 /**
- * useWarTheater - Hook for war theater WebSocket connection
+ * useWarTheater - Faction wars, kept up to date
  *
- * Connects to the WarTheater Durable Object for real-time faction war updates.
+ * The state comes from the API. The WebSocket only says that a war changed;
+ * without it the page still refreshes, less often.
  */
 
-import { useCallback } from 'preact/hooks';
+import { useCallback, useEffect, useRef } from 'preact/hooks';
+import { signal } from '@preact/signals';
+import { factionService, type OperationType } from '@/api/factionService';
+import { activeCharacterId } from '@/stores/authStore';
+import { toast } from '@/stores/uiStore';
+import { lastOperation, theater, theaterError } from '@/stores/warTheaterStore';
+import { refreshCharacter } from './useCharacterData';
 import { useWebSocket } from './useWebSocket';
-import {
-  warTheaterStore,
-  handleWarTheaterMessage,
-  setConnected,
-  selectTerritory,
-  selectWar,
-} from '@/stores/warTheaterStore';
 
-// =============================================================================
-// CONFIGURATION
-// =============================================================================
+const REFRESH_LIVE = 300_000;
+const REFRESH_OFFLINE = 30_000;
+/** Busy wars send many updates; reload at most this often */
+const MIN_RELOAD_GAP = 3_000;
 
-function getWarTheaterUrl(): string {
+const isBusy = signal(false);
+
+function getFeedUrl(): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const host = window.location.host;
-  return `${protocol}//${host}/ws/war-theater`;
+  return `${protocol}//${window.location.host}/ws/war-theater`;
 }
 
-// =============================================================================
-// HOOK
-// =============================================================================
-
 export function useWarTheater() {
-  const { state, send, isConnected } = useWebSocket({
-    url: getWarTheaterUrl(),
-    autoReconnect: true,
+  const characterId = activeCharacterId.value;
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const load = useCallback(async () => {
+    if (!characterId) return;
+    try {
+      const data = await factionService.getTheater();
+      if (activeCharacterId.value !== characterId) return; // switched meanwhile
+      theater.value = data;
+      theaterError.value = null;
+    } catch (err) {
+      theaterError.value = err instanceof Error ? err.message : 'Failed to load the wars';
+    }
+  }, [characterId]);
+
+  const { isConnected } = useWebSocket({
+    url: getFeedUrl(),
     maxReconnectAttempts: 10,
     reconnectDelay: 2000,
-    pingInterval: 30000,
-
-    onMessage: (data) => {
-      if (typeof data === 'object' && data !== null && 'type' in data) {
-        handleWarTheaterMessage(data as { type: string; payload?: unknown });
-      }
-    },
-
-    onOpen: () => {
-      setConnected(true);
-    },
-
-    onClose: () => {
-      setConnected(false);
-    },
-
-    onError: () => {
-      setConnected(false);
+    onMessage: (message) => {
+      const { type, payload } = message as { type?: string; payload?: { characterId?: string } };
+      // Our own operations reload the page themselves
+      if (type !== 'WAR_UPDATE' || payload?.characterId === characterId || reloadTimer.current) return;
+      reloadTimer.current = setTimeout(() => {
+        reloadTimer.current = null;
+        load();
+      }, MIN_RELOAD_GAP);
     },
   });
 
-  // Support a faction in territory contest
-  const supportFaction = useCallback(
-    (factionId: string, territoryId: string): boolean => {
-      if (!isConnected) return false;
-      return send({
-        type: 'SUPPORT_FACTION',
-        payload: { factionId, territoryId },
-      });
+  useEffect(() => {
+    load();
+    return () => {
+      if (reloadTimer.current) clearTimeout(reloadTimer.current);
+      reloadTimer.current = null;
+    };
+  }, [load]);
+
+  useEffect(() => {
+    const timer = setInterval(load, isConnected ? REFRESH_LIVE : REFRESH_OFFLINE);
+    return () => clearInterval(timer);
+  }, [load, isConnected]);
+
+  const runOperation = useCallback(
+    async (warId: string, type: OperationType, objectiveId?: string) => {
+      if (isBusy.value || !characterId) return;
+      isBusy.value = true;
+      try {
+        lastOperation.value = await factionService.runOperation(warId, type, objectiveId);
+        await refreshCharacter(characterId);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'The operation could not start');
+      } finally {
+        await load();
+        isBusy.value = false;
+      }
     },
-    [isConnected, send]
+    [characterId, load]
   );
 
-  // Contribute resources to a faction
-  const contributeResources = useCallback(
-    (factionId: string, amount: number): boolean => {
-      if (!isConnected) return false;
-      return send({
-        type: 'CONTRIBUTE_RESOURCES',
-        payload: { factionId, amount },
-      });
-    },
-    [isConnected, send]
-  );
-
-  // Request detailed info about a territory
-  const requestTerritoryDetails = useCallback(
-    (territoryId: string): boolean => {
-      if (!isConnected) return false;
-      selectTerritory(territoryId);
-      return send({
-        type: 'GET_TERRITORY_DETAILS',
-        payload: { territoryId },
-      });
-    },
-    [isConnected, send]
-  );
-
-  // Request detailed info about a war
-  const requestWarDetails = useCallback(
-    (warId: string): boolean => {
-      if (!isConnected) return false;
-      selectWar(warId);
-      return send({
-        type: 'GET_WAR_DETAILS',
-        payload: { warId },
-      });
-    },
-    [isConnected, send]
-  );
-
-  return {
-    // Connection
-    connectionState: state,
-    isConnected,
-
-    // War theater state
-    factions: warTheaterStore.factions,
-    territories: warTheaterStore.territories,
-    wars: warTheaterStore.wars,
-    events: warTheaterStore.events,
-    playerContribution: warTheaterStore.playerContribution,
-    selectedTerritory: warTheaterStore.selectedTerritory,
-    selectedWar: warTheaterStore.selectedWar,
-
-    // Computed
-    activeWars: warTheaterStore.activeWars,
-    brewingWars: warTheaterStore.brewingWars,
-    contestedTerritories: warTheaterStore.contestedTerritories,
-    territoriesByFaction: warTheaterStore.territoriesByFaction,
-    factionRankings: warTheaterStore.factionRankings,
-    recentEvents: warTheaterStore.recentEvents,
-    criticalEvents: warTheaterStore.criticalEvents,
-    selectedTerritoryDetails: warTheaterStore.selectedTerritoryDetails,
-    selectedWarDetails: warTheaterStore.selectedWarDetails,
-
-    // Helpers
-    getFaction: warTheaterStore.getFaction,
-
-    // Selection
-    selectTerritory,
-    selectWar,
-
-    // Actions
-    supportFaction,
-    contributeResources,
-    requestTerritoryDetails,
-    requestWarDetails,
-  };
+  return { isConnected, isBusy: isBusy.value, refresh: load, runOperation };
 }
 
 export default useWarTheater;

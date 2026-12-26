@@ -127,7 +127,7 @@ describe('Save Loader and Checkpoints', () => {
     ]);
 
     env.DB._seed('character_missions', []);
-    env.DB._seed('character_reputation', []);
+    env.DB._seed('character_reputations', []);
     env.DB._seed('character_vehicles', []);
     env.DB._seed('locations', [{ id: 'loc-downtown', name: 'Downtown' }]);
     env.DB._seed('tracks', []);

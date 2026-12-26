@@ -65,6 +65,7 @@ export function MissionCard({
 
       <div class={styles.body}>
         <h3 class={styles.title}>{mission.title}</h3>
+        {mission.employer && <p class={styles.employer}>For {mission.employer.name}</p>}
         <p class={styles.description}>{mission.description}</p>
 
         <div class={styles.meta}>
@@ -86,13 +87,23 @@ export function MissionCard({
           )}
           {mission.reward.reputation && (
             <div class={styles.metaItem}>
-              <span class={styles.metaLabel}>Rep</span>
+              <span class={styles.metaLabel}>Standing</span>
               <span class={styles.metaValue}>
                 {mission.reward.reputation > 0 ? '+' : ''}{mission.reward.reputation}
               </span>
             </div>
           )}
         </div>
+
+        {mission.lockedReason ? (
+          <p class={styles.locked}>{mission.lockedReason}</p>
+        ) : (
+          !!mission.standingBonus && (
+            <p class={styles.bonus}>
+              Includes {Math.round(mission.standingBonus * 100)}% extra pay for your standing.
+            </p>
+          )
+        )}
 
         {isActive && timeRemaining && (
           <div class={styles.timer}>
@@ -124,7 +135,7 @@ export function MissionCard({
                   Decline
                 </Button>
               )}
-              {onAccept && (
+              {onAccept && !mission.lockedReason && (
                 <Button variant="primary" size="sm" onClick={onAccept}>
                   Accept
                 </Button>

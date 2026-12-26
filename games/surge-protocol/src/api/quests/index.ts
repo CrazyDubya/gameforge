@@ -15,6 +15,7 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { nanoid } from 'nanoid';
+import { getFactionReputation, updateFactionReputation } from '../../db';
 import {
   authMiddleware,
   requireCharacterMiddleware,
@@ -517,15 +518,9 @@ questRoutes.post('/:questId/accept', requireCharacterMiddleware(), zValidator('j
     const reqs = JSON.parse(quest.required_reputation) as Array<{ factionId: string; minRep: number }>;
 
     for (const req of reqs) {
-      const rep = await c.env.DB
-        .prepare(
-          `SELECT reputation FROM character_faction_standing
-           WHERE character_id = ? AND faction_id = ?`
-        )
-        .bind(characterId, req.factionId)
-        .first<{ reputation: number }>();
+      const rep = await getFactionReputation(c.env.DB, characterId, req.factionId);
 
-      if (!rep || rep.reputation < req.minRep) {
+      if ((rep?.current_value ?? 0) < req.minRep) {
         return c.json({
           success: false,
           errors: [{
@@ -832,15 +827,7 @@ questRoutes.post('/:questId/complete', requireCharacterMiddleware(), async (c) =
   if (charQuest.reputation_rewards) {
     const repRewards = JSON.parse(charQuest.reputation_rewards) as Array<{ factionId: string; amount: number }>;
     for (const rep of repRewards) {
-      await c.env.DB
-        .prepare(
-          `INSERT INTO character_faction_standing (id, character_id, faction_id, reputation)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(character_id, faction_id) DO UPDATE SET reputation = reputation + ?`
-        )
-        .bind(nanoid(), characterId, rep.factionId, rep.amount, rep.amount)
-        .run();
-
+      await updateFactionReputation(c.env.DB, characterId, rep.factionId, rep.amount);
       rewards.reputation.push({ factionId: rep.factionId, change: rep.amount });
     }
   }

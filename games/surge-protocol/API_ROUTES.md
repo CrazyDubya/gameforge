@@ -472,160 +472,60 @@ Abandon a mission.
 
 ## Factions
 
-### GET /api/factions
-List all factions.
+Standing runs from -100 to 100: HOSTILE, UNFRIENDLY (-59), NEUTRAL (-19),
+FRIENDLY (20), ALLIED (60), REVERED (90). The rules are in `src/game/factions.ts`.
+Missions change it, and FRIENDLY and up earn 5, 10 or 20% extra on that faction's jobs.
 
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "factions": [
-      {
-        "id": "faction_chrome",
-        "code": "CHROME_RUNNERS",
-        "name": "Chrome Runners",
-        "factionType": "GANG",
-        "isJoinable": true,
-        "activeWars": 1
-      }
-    ]
-  }
-}
-```
+### GET /api/factions
+All factions, each with `color`, `isJoinable`, `activeWars` and `districts` (counts).
 
 ### GET /api/factions/:id
-Get faction details.
-
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "faction": { ... },
-    "relationships": [],
-    "activeWars": [],
-    "topContributors": [],
-    "stats": { "total_members": 150 }
-  }
-}
-```
+`faction`, `allies`, `enemies`, `activeWars`, `districts`, `jobs` and `stats`.
 
 ### GET /api/factions/:id/standing
-Get player's standing with faction.
+**Headers:** `Authorization: Bearer <token>` (requires character)
 
-**Headers:** `Authorization: Bearer <token>` (with character)
-
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "standing": {
-      "reputationValue": 45,
-      "reputationTier": "FRIENDLY",
-      "isMember": false
-    },
-    "perks": [],
-    "nextTier": { "tier": "ALLIED", "requiredReputation": 60 }
-  }
-}
-```
+`standing` (value, tier, membership, rank, missions completed), `perks`, `nextTier`,
+`canJoin`, and `joinProblem` (why not, in words).
 
 ### GET /api/factions/:id/members
-Get faction leaderboard.
-
-**Query Params:** `?limit=20&offset=0`
-
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "members": [],
-    "total": 150,
-    "pagination": { "limit": 20, "offset": 0, "hasMore": true }
-  }
-}
-```
-
-### GET /api/factions/wars/active
-Get active faction wars.
-
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "wars": [
-      {
-        "id": "war_123",
-        "attacker_name": "Chrome Runners",
-        "defender_name": "Iron Dragons",
-        "status": "ACTIVE"
-      }
-    ]
-  }
-}
-```
-
-### POST /api/factions/wars/:warId/contribute
-Submit war contribution.
-
-**Headers:** `Authorization: Bearer <token>` (with character)
-
-**Request Body:**
-```json
-{
-  "contributionType": "COMBAT",
-  "value": 50,
-  "objectiveId": "obj_123"
-}
-```
-
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "contribution": { ... },
-    "factionScore": 1500,
-    "reputationGained": 5
-  }
-}
-```
+Members and anyone with positive standing, best first.
+**Query:** `limit` (1-50, default 20), `offset`
 
 ### POST /api/factions/:id/join
-Join a faction.
-
-**Headers:** `Authorization: Bearer <token>` (with character)
-
-**Response:** `200 OK`
-```json
-{
-  "success": true,
-  "data": {
-    "message": "Welcome to Chrome Runners",
-    "rank": "INITIATE"
-  }
-}
-```
+Requires character. Errors: `NOT_JOINABLE`, `ALREADY_MEMBER`,
+`INSUFFICIENT_REPUTATION` (needs 20), `RIVAL_MEMBER` (member of an enemy faction).
 
 ### POST /api/factions/:id/leave
-Leave a faction.
+Requires character. Costs 10 standing. Error: `NOT_MEMBER`.
 
-**Headers:** `Authorization: Bearer <token>` (with character)
+### GET /api/factions/wars/active
+Active wars with both sides' scores. Reading wars also brings them up to date: the
+factions' own forces score hourly, finished wars pay out, and new ones start.
 
-**Response:** `200 OK`
+### GET /api/factions/wars/theater
+Requires character. Everything the War Theater shows: `wars` with `objectives`, the
+character's side and points; `districts`; recent `events`; `pastWars`; `operations`
+with the character's odds; `cooldownEndsAt`; `rules`.
+
+### POST /api/factions/wars/:warId/contribute
+Requires character. Runs one operation for the character's side. The server decides
+the result and the points.
+
+**Request:**
 ```json
-{
-  "success": true,
-  "data": {
-    "message": "You have left the faction",
-    "reputationPenalty": -10
-  }
-}
+{ "contributionType": "BLOCKADE", "objectiveId": "war-dispatch-1" }
 ```
+
+| Type | Points | Needs |
+|------|--------|-------|
+| `SUPPLY` | 20 | 100 credits |
+| `INTEL` | 25 | Observation check |
+| `BLOCKADE` | 30 | Driving check |
+| `SABOTAGE` | 40 | Hacking check |
+
+`objectiveId` is optional. Errors: `WAR_NOT_FOUND`, `NO_AFFILIATION`, `ON_COOLDOWN` (429, one
+operation per 5 minutes), `INSUFFICIENT_FUNDS`, `OBJECTIVE_CLOSED`.
 
 ---
 
@@ -638,10 +538,13 @@ Connect to a combat session.
 
 **Query Params:** `?characterId=xxx`
 
-#### WS /ws/war/:warId
-Connect to a faction war.
+#### WS /ws/war-theater
+Tells the client when a war changes, so it can reload `/api/factions/wars/theater`.
+Clients cannot change anything through it.
 
-**Query Params:** `?characterId=xxx&factionId=xxx`
+```json
+{ "type": "WAR_UPDATE", "payload": { "warId": "war-dispatch", "characterId": "..." } }
+```
 
 #### WS /ws/world
 Connect to world clock updates.
@@ -653,12 +556,6 @@ Initialize a combat session.
 
 #### GET /api/combat/:combatId/state
 Get combat state.
-
-#### POST /api/wars/:warId/init
-Initialize a faction war.
-
-#### GET /api/wars/:warId/state
-Get war state.
 
 #### GET /api/world/state
 Get world state (time, weather).
@@ -933,7 +830,6 @@ Attempt to negotiate a better price. Requires character selection.
 | `TIER_TOO_LOW` | Character tier insufficient |
 | `MISSION_ACTIVE` | Already have active mission |
 | `INSUFFICIENT_REPUTATION` | Need higher faction reputation |
-| `WAR_ENDED` | Faction war has concluded |
 | `INTERNAL_ERROR` | Server error |
 
 ---

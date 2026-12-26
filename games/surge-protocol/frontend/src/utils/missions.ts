@@ -20,7 +20,14 @@ export function toMission(definition: MissionDefinition): Mission {
     type: toType(definition.missionType),
     difficulty: definition.difficulty as MissionDifficulty,
     status: 'available',
-    reward: { credits: definition.baseCredits, xp: definition.baseXp },
+    reward: {
+      credits: definition.baseCredits,
+      xp: definition.baseXp,
+      reputation: definition.baseReputation || undefined,
+    },
+    employer: definition.faction,
+    standingBonus: definition.standingBonus,
+    lockedReason: definition.lockedReason,
     timeLimit: definition.timeLimit ? definition.timeLimit * 60 : undefined,
   };
 }

@@ -87,6 +87,7 @@ export function Missions() {
 
     // Sort
     result.sort((a, b) => {
+      if (!a.lockedReason !== !b.lockedReason) return a.lockedReason ? 1 : -1;
       switch (sortBy) {
         case 'reward':
           return b.reward.credits - a.reward.credits;
@@ -171,7 +172,7 @@ export function Missions() {
           <div class={styles.headerLeft}>
             <h1 class={styles.title}>Mission Board</h1>
             <Badge variant="default" size="sm">
-              {filteredMissions.length} Available
+              {filteredMissions.filter((m) => !m.lockedReason).length} Available
             </Badge>
             {!canAcceptNew.value && (
               <Badge variant="warning" size="sm">

@@ -388,26 +388,24 @@ export class SaveDataLoader {
       for (const rep of loadResult.restoredData.reputation.factions) {
         statements.push(this.db
           .prepare(`
-            UPDATE character_reputation SET
-              reputation_value = ?,
-              reputation_tier = ?,
+            UPDATE character_reputations SET
+              current_value = ?,
+              displayed_value = ?,
+              current_tier = ?,
               is_member = ?,
-              rank_in_faction = ?,
-              missions_completed_for = ?,
-              lifetime_reputation_gained = ?,
-              lifetime_reputation_lost = ?,
-              last_interaction = ?
+              total_gained = ?,
+              total_lost = ?,
+              last_change = ?
             WHERE character_id = ? AND faction_id = ?
           `)
           .bind(
-            rep.reputation_value,
-            rep.reputation_tier,
+            rep.current_value,
+            rep.current_value,
+            rep.current_tier,
             rep.is_member,
-            rep.rank_in_faction,
-            rep.missions_completed_for,
-            rep.lifetime_reputation_gained,
-            rep.lifetime_reputation_lost,
-            rep.last_interaction,
+            rep.total_gained,
+            rep.total_lost,
+            rep.last_change,
             characterId,
             rep.faction_id
           ));

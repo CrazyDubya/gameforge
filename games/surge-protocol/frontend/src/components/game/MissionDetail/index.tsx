@@ -78,6 +78,8 @@ export function MissionDetail({
           )}
         </div>
         <p class={styles.description}>{mission.description}</p>
+        {mission.employer && <p class={styles.description}>For {mission.employer.name}.</p>}
+        {mission.lockedReason && <p class={styles.description}>{mission.lockedReason}</p>}
       </div>
 
       {/* Status Banner (for active/completed/failed) */}
@@ -185,7 +187,7 @@ export function MissionDetail({
 
       {/* Actions */}
       <div class={styles.actions}>
-        {isAvailable && onAccept && (
+        {isAvailable && onAccept && !mission.lockedReason && (
           <Button variant="primary" onClick={onAccept}>
             Accept Mission
           </Button>
