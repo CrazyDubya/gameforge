@@ -33,8 +33,7 @@ export function Inventory() {
     isLoading,
     error,
     refresh,
-    equip,
-    unequip,
+    changeGear,
     useItem,
     discardItem,
   } = useInventoryData();
@@ -106,13 +105,7 @@ export function Inventory() {
 
   const handleEquip = async () => {
     if (selectedItem.value) {
-      if (selectedItem.value.isEquipped) {
-        await unequip(selectedItem.value.id);
-      } else {
-        // Default slot based on item type
-        const slot = getSlotForType(selectedItem.value.itemType);
-        await equip(selectedItem.value.id, slot);
-      }
+      await changeGear(selectedItem.value.id, selectedItem.value.isEquipped ? 'unequip' : 'equip');
     }
   };
 
@@ -285,17 +278,4 @@ export function Inventory() {
       )}
     </div>
   );
-}
-
-// Helper to determine equipment slot based on item type
-function getSlotForType(itemType: string): string {
-  const slotMap: Record<string, string> = {
-    weapon: 'hand_right',
-    armor: 'torso',
-    helmet: 'head',
-    boots: 'feet',
-    gloves: 'hands',
-    cyberware: 'neural',
-  };
-  return slotMap[itemType.toLowerCase()] || 'accessory';
 }

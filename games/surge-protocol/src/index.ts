@@ -53,7 +53,6 @@ type Bindings = {
   ASSETS: R2Bucket;
 
   // Durable Objects
-  COMBAT_SESSION: DurableObjectNamespace;
   WAR_THEATER: DurableObjectNamespace;
   WORLD_CLOCK: DurableObjectNamespace;
 
@@ -172,12 +171,6 @@ app.use('/api/economy/transfer', expensiveRateLimit());
 app.route('/api/economy', economyRoutes);
 
 // WebSocket upgrade endpoints for Durable Objects
-app.get('/ws/combat/:combatId', async (c) => {
-  const id = c.env.COMBAT_SESSION.idFromName(c.req.param('combatId'));
-  const stub = c.env.COMBAT_SESSION.get(id);
-  return stub.fetch(c.req.raw);
-});
-
 // Live feed of all faction wars. Read only: wars change through /api/factions/wars.
 app.get('/ws/war-theater', async (c) => {
   if (c.req.header('Upgrade') !== 'websocket') {
@@ -193,21 +186,10 @@ app.get('/ws/world', async (c) => {
   return stub.fetch(c.req.raw);
 });
 
-// REST endpoints for Durable Objects
-app.all('/api/combat/:combatId/*', async (c) => {
-  const id = c.env.COMBAT_SESSION.idFromName(c.req.param('combatId'));
-  const stub = c.env.COMBAT_SESSION.get(id);
-  const url = new URL(c.req.url);
-  url.pathname = url.pathname.replace(`/api/combat/${c.req.param('combatId')}`, '');
-  return stub.fetch(new Request(url.toString(), c.req.raw));
-});
-
-app.all('/api/world/*', async (c) => {
+// The game clock. Read only: its other endpoints change the world for everyone.
+app.on('GET', ['/api/world/time', '/api/world/weather'], async (c) => {
   const id = c.env.WORLD_CLOCK.idFromName('global');
-  const stub = c.env.WORLD_CLOCK.get(id);
-  const url = new URL(c.req.url);
-  url.pathname = url.pathname.replace('/api/world', '');
-  return stub.fetch(new Request(url.toString(), c.req.raw));
+  return c.env.WORLD_CLOCK.get(id).fetch(`https://world${c.req.path.replace('/api/world', '')}`);
 });
 
 // 404 handler
@@ -261,6 +243,5 @@ app.onError((err, c) => {
 export default app;
 
 // Durable Object exports
-export { CombatSession } from './realtime/combat';
 export { WorldClock } from './realtime/world';
 export { WarTheater } from './realtime/war';

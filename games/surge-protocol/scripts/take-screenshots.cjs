@@ -148,7 +148,7 @@ async function desktop(browser) {
   const page = await login(browser, DESKTOP);
   const tab = (name) => page.locator('main, #app').getByRole('button', { name }).first().click();
 
-  await shot(page, 'app-dashboard', 'Cold Chain');
+  await shot(page, 'app-dashboard', 'Parts for the Body Shop');
   await page.goto(`${UI}/missions`);
   await shot(page, 'app-missions', 'Medical Run to Hollows Clinic');
   await page.goto(`${UI}/character`);
@@ -180,9 +180,48 @@ async function desktop(browser) {
   await page.context().close();
 }
 
+/** One fight: started on the desktop, picked up on the phone, finished on the desktop. */
+async function combat(browser) {
+  const page = await login(browser, DESKTOP);
+  await page.goto(`${UI}/combat`);
+  await shot(page, 'app-combat', 'Stripes on Chrome Row');
+  await page.getByRole('button', { name: 'Fight', exact: true }).first().click();
+  const attack = page.getByRole('button', { name: /^Attack/ });
+  const enabled = attack.and(page.locator(':enabled'));
+  await attack.first().waitFor();
+  await Promise.all([
+    page.waitForResponse(/\/turn$/),
+    page.getByRole('button', { name: /^Move to/ }).last().click(),
+  ]);
+  if (await enabled.count()) {
+    await Promise.all([page.waitForResponse(/\/turn$/), enabled.first().click()]);
+  }
+  await shot(page, 'app-combat-fight', /^Round/);
+
+  const phone = await login(browser, MOBILE);
+  await phone.goto(`${UI}/combat`);
+  await shot(phone, 'mobile-combat-fight', /^Round/);
+  await phone.context().close();
+
+  await page.reload();
+  const over = page.getByRole('button', { name: 'Continue' });
+  const end = page.getByRole('button', { name: 'End turn' });
+  for (let i = 0; i < 40; i++) {
+    await over.or(end).first().waitFor();
+    if (await over.isVisible()) break;
+    const button = (await enabled.count()) ? enabled.first() : end;
+    await Promise.all([page.waitForResponse(/\/turn$/), button.click()]);
+    await page.waitForTimeout(100);
+  }
+  await shot(page, 'app-combat-result', /^You (won|went down)$/);
+  await over.click();
+  await page.getByRole('heading', { name: 'Loadout' }).waitFor();
+  await page.context().close();
+}
+
 async function mobile(browser) {
   const page = await login(browser, MOBILE);
-  await shot(page, 'mobile-dashboard', 'Cold Chain');
+  await shot(page, 'mobile-dashboard', 'Parts for the Body Shop');
   await page.goto(`${UI}/missions`);
   await shot(page, 'mobile-missions', 'Medical Run to Hollows Clinic');
   await page.goto(`${UI}/character`);
@@ -191,6 +230,8 @@ async function mobile(browser) {
   await shot(page, 'mobile-faction-detail', 'Trusted Couriers');
   await page.goto(`${UI}/war`);
   await shot(page, 'mobile-war-theater', /^Live$/);
+  await page.goto(`${UI}/combat`);
+  await shot(page, 'mobile-combat', 'Stripes on Chrome Row');
   await page.context().close();
 }
 
@@ -200,6 +241,7 @@ async function mobile(browser) {
   try {
     await signUp(browser);
     await Promise.all([desktop(browser), mobile(browser)]);
+    await combat(browser);
   } finally {
     await browser.close();
   }

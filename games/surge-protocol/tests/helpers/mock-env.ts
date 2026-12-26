@@ -760,7 +760,6 @@ export class MockDurableObjectNamespace {
 export interface MockEnv {
   DB: MockD1Database;
   CACHE: MockKVNamespace;
-  COMBAT_SESSION: MockDurableObjectNamespace;
   WAR_THEATER: MockDurableObjectNamespace;
   WORLD_CLOCK: MockDurableObjectNamespace;
   JWT_SECRET: string;
@@ -771,7 +770,6 @@ export function createMockEnv(): MockEnv {
   return {
     DB: new MockD1Database(),
     CACHE: new MockKVNamespace(),
-    COMBAT_SESSION: new MockDurableObjectNamespace(),
     WAR_THEATER: new MockDurableObjectNamespace(),
     WORLD_CLOCK: new MockDurableObjectNamespace(),
     JWT_SECRET: 'test-jwt-secret-key-for-testing-only',

@@ -353,31 +353,7 @@ async function testTokenRefresh(): Promise<void> {
 }
 
 /**
- * Test 13: Combat Session Init (via Durable Object)
- */
-async function testCombatSessionInit(): Promise<void> {
-  const combatId = `test-combat-${Date.now()}`;
-
-  const { ok, data } = await api<{
-    success?: boolean;
-    error?: string;
-  }>(`/api/combat/${combatId}/init`, {
-    method: 'POST',
-    body: JSON.stringify({
-      combatants: [
-        { id: 'player-1', name: 'Test Player', isPlayer: true, stats: { health: 100, initiative: 10 } },
-        { id: 'npc-1', name: 'Test Enemy', isPlayer: false, stats: { health: 50, initiative: 8 } },
-      ],
-      battlefield: { type: 'STREET', modifiers: {} },
-    }),
-  });
-
-  // Combat DO might return different structure
-  assert(ok || data.error === undefined, 'Combat init should not error');
-}
-
-/**
- * Test 14: World State (via Durable Object)
+ * Test 13: World State (via Durable Object)
  */
 async function testWorldState(): Promise<void> {
   const { ok, data } = await api<{
@@ -411,7 +387,6 @@ async function runAllTests(): Promise<void> {
     { name: 'Get Factions', fn: testGetFactions },
     { name: 'Get Faction Standing', fn: testGetFactionStanding },
     { name: 'Token Refresh', fn: testTokenRefresh },
-    { name: 'Combat Session Init', fn: testCombatSessionInit },
     { name: 'World State', fn: testWorldState },
   ];
 

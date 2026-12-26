@@ -132,23 +132,3 @@ export type {
   HaggleResult,
 } from './economy';
 
-// Combat Services
-export {
-  CombatResolverService,
-} from './combat';
-
-export type {
-  CombatSessionConfig,
-  CombatParticipant,
-  CombatSessionResult,
-  ActionResult,
-  CombatEndResult,
-  CombatPhase,
-  CombatEndReason,
-  CombatActionType,
-  CombatState,
-  Combatant,
-  Weapon,
-  Armor,
-  AttackResult,
-} from './combat';

@@ -109,7 +109,7 @@ describe('factions', () => {
     const union = (await ghost.call('GET', '/factions/fact-union')).data;
     expect(union.enemies).toEqual([expect.objectContaining({ id: 'fact-omni' })]);
     expect(union.activeWars.map((w: any) => w.id)).toEqual(['war-dispatch']);
-    expect(union.jobs.map((j: any) => [j.id, j.requiredReputation])).toEqual([['msn-noodles', null], ['msn-strike', 20]]);
+    expect(union.jobs.map((j: any) => [j.id, j.requiredReputation])).toEqual([['msn-noodles', null], ['msn-underpass', null], ['msn-strike', 20]]);
     expect((await ghost.call('GET', '/factions/nope')).status).toBe(404);
     expect((await ghost.call('GET', '/factions/fact-union/members?limit=-1')).status).toBe(400);
   });

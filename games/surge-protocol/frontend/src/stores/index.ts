@@ -319,53 +319,6 @@ export {
 } from './worldClockStore';
 
 // =============================================================================
-// COMBAT STORE
-// =============================================================================
-
-export {
-  combatStore,
-  // State
-  combatId,
-  phase,
-  round,
-  combatants,
-  currentTurnId,
-  actionLog,
-  endReason,
-  rewards,
-  // connected (already exported)
-  pendingAction,
-  // Computed
-  isInCombat,
-  currentCombatant,
-  isPlayerTurn,
-  playerCombatant,
-  enemyCombatants,
-  allyCombatants,
-  turnOrder,
-  activeCombatants,
-  recentActions,
-  isVictory,
-  isDefeat,
-  // Actions
-  startCombat,
-  setCombatState,
-  updateCombatant,
-  addActionLog,
-  // setConnected (already exported)
-  setPendingAction,
-  endCombat,
-  handleCombatMessage,
-  // Types
-  type CombatPhase,
-  type CombatEndReason,
-  type CombatActionType,
-  type Combatant,
-  type ActionLogEntry,
-  type CombatState,
-} from './combatStore';
-
-// =============================================================================
 // WAR THEATER STORE
 // =============================================================================
 

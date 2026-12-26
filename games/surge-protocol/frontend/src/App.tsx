@@ -13,6 +13,7 @@ import { ThemeProvider } from '@components/layout/ThemeProvider';
 import { Layout } from '@components/layout/Layout';
 import { ProtectedRoute } from '@components/layout/ProtectedRoute';
 import { ErrorBoundary } from '@components/layout/ErrorBoundary';
+import { Toaster } from '@components/layout/Toaster';
 import { PageLoader } from '@components/ui/PageLoader';
 
 // Auth pages (loaded immediately - critical path)
@@ -27,6 +28,7 @@ const Algorithm = lazy(() => import('@pages/Algorithm').then((m) => ({ default: 
 const Character = lazy(() => import('@pages/Character').then((m) => ({ default: m.Character })));
 const Inventory = lazy(() => import('@pages/Inventory').then((m) => ({ default: m.Inventory })));
 const Factions = lazy(() => import('@pages/Factions').then((m) => ({ default: m.Factions })));
+const Combat = lazy(() => import('@pages/Combat').then((m) => ({ default: m.Combat })));
 const War = lazy(() => import('@pages/War').then((m) => ({ default: m.War })));
 const CharacterCreate = lazy(() => import('@pages/CharacterCreate').then((m) => ({ default: m.CharacterCreate })));
 const NotFound = lazy(() => import('@pages/NotFound').then((m) => ({ default: m.NotFound })));
@@ -54,6 +56,7 @@ export function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
+        <Toaster />
         <Router>
           <Switch>
           {/* Public auth routes */}
@@ -87,6 +90,9 @@ export function App() {
           </Route>
           <Route path="/factions/:id?">
             {() => <ProtectedPage component={Factions} />}
+          </Route>
+          <Route path="/combat">
+            {() => <ProtectedPage component={Combat} />}
           </Route>
           <Route path="/war">
             {() => <ProtectedPage component={War} />}

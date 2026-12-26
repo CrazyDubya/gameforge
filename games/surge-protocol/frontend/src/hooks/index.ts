@@ -11,8 +11,7 @@ export { useWebSocket } from './useWebSocket';
 export type { WebSocketOptions, WebSocketHook, WebSocketState } from './useWebSocket';
 
 export { useWorldClock } from './useWorldClock';
-export { useCombat } from './useCombat';
-export type { CombatAction } from './useCombat';
+export { useFights } from './useFights';
 
 export { useWarTheater } from './useWarTheater';
 export { useNow } from './useNow';

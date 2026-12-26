@@ -4,6 +4,7 @@ import styles from './Navigation.module.css';
 const NAV_ITEMS = [
   { path: '/', label: 'Dashboard', icon: '◈', description: 'Overview' },
   { path: '/missions', label: 'Missions', icon: '◎', description: 'Jobs & contracts' },
+  { path: '/combat', label: 'Combat', icon: '✕', description: 'Fights & first aid' },
   { path: '/algorithm', label: 'Algorithm', icon: '◇', description: 'AI handler' },
   { path: '/character', label: 'Character', icon: '◉', description: 'Stats & augments' },
   { path: '/inventory', label: 'Inventory', icon: '◫', description: 'Gear & items' },

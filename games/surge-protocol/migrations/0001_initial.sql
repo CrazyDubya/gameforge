@@ -5595,7 +5595,9 @@ INSERT OR IGNORE INTO skill_definitions (id, code, name, description, category, 
 ('skill-stealth', 'STEALTH', 'Stealth', 'Moving without being seen.', 'MOVEMENT', 'attr-agi'),
 ('skill-hacking', 'HACKING', 'Hacking', 'Getting past digital security.', 'HACKING', 'attr-int'),
 ('skill-streetwise', 'STREETWISE', 'Streetwise', 'Reading and handling the street.', 'SOCIAL', 'attr-pre'),
-('skill-observation', 'OBSERVATION', 'Observation', 'Spotting trouble early.', 'SURVIVAL', 'attr-prc');
+('skill-observation', 'OBSERVATION', 'Observation', 'Spotting trouble early.', 'SURVIVAL', 'attr-prc'),
+('skill-melee', 'MELEE', 'Melee', 'Batons, blades and fists.', 'COMBAT', 'attr-pwr'),
+('skill-firearms', 'FIREARMS', 'Firearms', 'Hitting what you aim at.', 'COMBAT', 'attr-vel');
 
 INSERT OR IGNORE INTO mission_definitions
     (id, code, name, description, briefing_text, mission_type, cargo_type, cargo_weight_kg, difficulty_rating, tier_requirement, is_repeatable, time_limit_minutes, distance_km, base_pay, xp_reward, rating_reward, failure_rating_penalty, damage_penalty_per_percent, source_faction_id, reputation_rewards, failure_reputation_penalty) VALUES
@@ -5709,3 +5711,62 @@ INSERT OR IGNORE INTO war_objectives (id, war_id, sequence_order, region_id) VAL
 ('war-chrome-1', 'war-chrome', 1, 'reg-docks'),
 ('war-chrome-2', 'war-chrome', 2, 'reg-neon'),
 ('war-chrome-3', 'war-chrome', 3, 'reg-tunnels');
+
+-- ############################################################
+-- FIGHTS
+-- ############################################################
+
+-- A character can only be in one fight at a time
+CREATE UNIQUE INDEX IF NOT EXISTS idx_combat_instances_one_open
+    ON combat_instances(character_id) WHERE ended_at IS NULL;
+
+INSERT OR IGNORE INTO item_definitions (id, code, name, description, item_type, rarity, weight_kg, base_price, max_stack_size, is_equippable, equipment_slot, is_consumable, use_effects) VALUES
+('item-medpatch', 'MEDPATCH', 'Medpatch', 'Peel, stick, stop bleeding. Restores 30 health.', 'CONSUMABLE', 'COMMON', 0.1, 40, 5, 0, NULL, 1, '{"healing":30}'),
+('item-monoblade', 'MONOBLADE', 'Monoblade', 'One molecule wide, and it wants you to know.', 'WEAPON', 'UNCOMMON', 0.6, 320, 1, 1, 'WEAPON_MELEE', 0, NULL),
+('item-kestrel', 'KESTREL_9', 'Kestrel 9', 'A sidearm with the serial number filed off by a professional.', 'WEAPON', 'UNCOMMON', 0.9, 380, 1, 1, 'WEAPON_PRIMARY', 0, NULL),
+('item-courier-vest', 'COURIER_VEST', 'Plated Courier Vest', 'Reflective strips on the outside, ceramic on the inside.', 'ARMOR', 'UNCOMMON', 3.2, 450, 1, 1, 'TORSO', 0, NULL);
+
+-- Damage is 2d6 plus base_damage_flat (src/game/combat/engine.ts)
+INSERT OR IGNORE INTO weapon_definitions (id, item_id, weapon_class, damage_type, is_melee, is_ranged, base_damage_dice, base_damage_flat, accuracy_modifier, range_short_m) VALUES
+('weapon-monoblade', 'item-monoblade', 'MELEE_BLADE', 'KINETIC', 1, 0, '2d6', 9, 1, NULL),
+('weapon-kestrel', 'item-kestrel', 'PISTOL', 'KINETIC', 0, 1, '2d6', 6, 1, 4);
+
+INSERT OR IGNORE INTO armor_definitions (id, item_id, armor_value, agility_penalty) VALUES
+('armor-courier-vest', 'item-courier-vest', 2, 0);
+
+-- STREET fights are listed on the Combat page and need the tier in difficulty_rating.
+-- MISSION fights start from a mission step. Enemy types are in src/game/combat/enemies.ts,
+-- and item_drops gives each item's chance in percent.
+INSERT OR IGNORE INTO combat_encounters (id, name, description, encounter_type, difficulty_rating, enemy_spawn_groups, xp_reward, cred_reward, item_drops, retreat_possible) VALUES
+('enc-toll', 'The Toll Booth', 'Two locals charge couriers for using the pavement. You are not paying.', 'STREET', 1,
+    '[{"type":"THUG","count":1},{"type":"LOOKOUT","count":1}]', 15, 35, '[{"item":"item-medpatch","chance":50}]', 1),
+('enc-strays', 'Strays', 'Security drones whose company folded. Nobody told the drones.', 'STREET', 1,
+    '[{"type":"DRONE","count":2}]', 20, 45, '[{"item":"item-medpatch","chance":35}]', 1),
+('enc-stripes', 'Stripes on Chrome Row', 'The Tigers want to see what your bike is worth in parts.', 'STREET', 2,
+    '[{"type":"TIGER","count":2},{"type":"GUNNER","count":1}]', 45, 110, '[{"item":"item-monoblade","chance":20},{"item":"item-medpatch","chance":50}]', 1),
+('enc-repo', 'Final Notice', 'Repo agents, here about somebody else''s kidneys. They are not fussy.', 'STREET', 3,
+    '[{"type":"REPO","count":2},{"type":"DRONE","count":1}]', 80, 200, '[{"item":"item-kestrel","chance":20},{"item":"item-courier-vest","chance":20}]', 1),
+('enc-collector', 'The Collector', 'Keeps one item from every courier. The door locks behind you.', 'STREET', 4,
+    '[{"type":"COLLECTOR","count":1},{"type":"GUNNER","count":2}]', 160, 450, '[{"item":"item-courier-vest","chance":40},{"item":"item-monoblade","chance":40},{"item":"item-medpatch","chance":100}]', 0),
+('enc-ambush', 'Ambush at the Underpass', 'Someone sold them your route.', 'MISSION', 1,
+    '[{"type":"THUG","count":2}]', 10, 0, '[{"item":"item-medpatch","chance":50}]', 1),
+('enc-checkpoint', 'Tiger Checkpoint', 'Striped barriers across both lanes.', 'MISSION', 2,
+    '[{"type":"TIGER","count":1},{"type":"GUNNER","count":1},{"type":"LOOKOUT","count":1}]', 20, 0, '[{"item":"item-medpatch","chance":50}]', 1);
+
+-- Jobs with a fight on the way
+INSERT OR IGNORE INTO mission_definitions
+    (id, code, name, description, briefing_text, mission_type, cargo_type, cargo_weight_kg, difficulty_rating, tier_requirement, is_repeatable, time_limit_minutes, distance_km, base_pay, xp_reward, rating_reward, failure_rating_penalty, damage_penalty_per_percent, source_faction_id, reputation_rewards, failure_reputation_penalty) VALUES
+('msn-underpass', 'UNDERPASS_RUN', 'The Underpass Run', 'Three couriers took this route last week. Two came back.', 'Keep the baton charged.', 'DELIVERY_CONTESTED', 'PACKAGE_MEDIUM', 8, 4, 1, 1, 45, 6, 170, 50, 0.03, 0.08, 1, 'fact-union', '{"fact-union":7}', '{"fact-union":-5}'),
+('msn-checkpoint', 'PARTS_RUN', 'Parts for the Body Shop', 'Chrome for a rival shop, straight through Tiger territory.', 'They will ask what is in the case. Do not say chrome.', 'DELIVERY_CONTESTED', 'PACKAGE_MEDIUM', 12, 6, 2, 1, 50, 9, 340, 95, 0.04, 0.1, 1, 'fact-circuit', '{"fact-circuit":9,"fact-tigers":-4}', '{"fact-circuit":-5}');
+
+INSERT OR IGNORE INTO mission_objectives
+    (id, mission_definition_id, sequence_order, objective_type, title, description, completion_conditions) VALUES
+('obj-underpass-1', 'msn-underpass', 1, 'INTERACT', 'Collect the package', 'The clerk wishes you luck and means it.', '{"target":"package"}'),
+('obj-underpass-2', 'msn-underpass', 2, 'REACH_LOCATION', 'Enter the underpass', 'The lights go out in order.', '{"destination":"underpass"}'),
+('obj-underpass-3', 'msn-underpass', 3, 'COMBAT', 'Fight your way through', 'Two shapes step off the wall.', '{"encounter":"enc-ambush"}'),
+('obj-underpass-4', 'msn-underpass', 4, 'INTERACT', 'Deliver the package', 'They look surprised to see you.', '{"target":"customer"}'),
+
+('obj-checkpoint-1', 'msn-checkpoint', 1, 'INTERACT', 'Pick up the case', 'It hums a little.', '{"target":"case"}'),
+('obj-checkpoint-2', 'msn-checkpoint', 2, 'SKILL_CHECK', 'Find a quiet way in', 'Every quiet street has someone watching it.', '{"skill":"STREETWISE","difficulty":5}'),
+('obj-checkpoint-3', 'msn-checkpoint', 3, 'COMBAT', 'Break the checkpoint', 'They asked. You said chrome.', '{"encounter":"enc-checkpoint"}'),
+('obj-checkpoint-4', 'msn-checkpoint', 4, 'INTERACT', 'Deliver to the body shop', 'The surgeon counts the parts out loud.', '{"target":"surgeon"}');

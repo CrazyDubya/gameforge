@@ -12,8 +12,7 @@
  */
 
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
-import { z } from 'zod';
+import { isFighting } from '../combat/fights';
 import {
   authMiddleware,
   requireCharacterMiddleware,
@@ -49,14 +48,6 @@ interface EquipEffects {
   attackMod?: number;
   special?: string[];
 }
-
-// =============================================================================
-// VALIDATION SCHEMAS
-// =============================================================================
-
-const equipSchema = z.object({
-  slot: z.string().optional(),
-});
 
 // =============================================================================
 // ROUTES
@@ -163,9 +154,6 @@ itemRoutes.get('/catalog/:id', async (c) => {
   const equipEffects = item.equip_effects
     ? JSON.parse(item.equip_effects as string)
     : null;
-  const properties = item.properties
-    ? JSON.parse(item.properties as string)
-    : null;
   const requiredAttributes = item.required_attributes
     ? JSON.parse(item.required_attributes as string)
     : null;
@@ -181,8 +169,7 @@ itemRoutes.get('/catalog/:id', async (c) => {
         passiveEffects,
         useEffects,
         equipEffects,
-        properties,
-        requiredAttributes,
+          requiredAttributes,
         requiredSkills,
         isConsumable: !!useEffects,
         isEquipable: item.item_type?.toString().startsWith('WEAPON') ||
@@ -207,7 +194,7 @@ itemRoutes.get('/inventory', requireCharacterMiddleware(), async (c) => {
               ci.is_damaged, ci.is_broken, ci.custom_name,
               id.code, id.name, id.description, id.item_type, id.item_subtype,
               id.rarity, id.weight_kg, id.base_price,
-              id.passive_effects, id.use_effects, id.equip_effects, id.properties
+              id.passive_effects, id.use_effects, id.equip_effects
        FROM character_inventory ci
        JOIN item_definitions id ON ci.item_definition_id = id.id
        WHERE ci.character_id = ?
@@ -226,9 +213,6 @@ itemRoutes.get('/inventory', requireCharacterMiddleware(), async (c) => {
       : null;
     const equipEffects = item.equip_effects
       ? JSON.parse(item.equip_effects as string)
-      : null;
-    const properties = item.properties
-      ? JSON.parse(item.properties as string)
       : null;
 
     return {
@@ -255,7 +239,6 @@ itemRoutes.get('/inventory', requireCharacterMiddleware(), async (c) => {
       passiveEffects,
       useEffects,
       equipEffects,
-      properties,
     };
   });
 
@@ -324,6 +307,28 @@ itemRoutes.post('/inventory/:inventoryId/use', requireCharacterMiddleware(), asy
     }, 400);
   }
 
+  // A fight keeps its own health, so an item used here would be wasted
+  if (await isFighting(c.env.DB, characterId)) {
+    return c.json({
+      success: false,
+      errors: [{ code: 'IN_COMBAT', message: 'You are in a fight. Use it there.' }],
+    }, 409);
+  }
+
+  // Consume it first, so two requests at once cannot both use the last one
+  const [consumed] = await c.env.DB.batch([
+    c.env.DB
+      .prepare('UPDATE character_inventory SET quantity = quantity - 1 WHERE id = ? AND quantity > 0')
+      .bind(inventoryId),
+    c.env.DB.prepare('DELETE FROM character_inventory WHERE id = ? AND quantity <= 0').bind(inventoryId),
+  ]);
+  if (consumed!.meta.changes === 0) {
+    return c.json({
+      success: false,
+      errors: [{ code: 'NOT_FOUND', message: 'Item not found in inventory' }],
+    }, 404);
+  }
+
   const useEffects: UseEffects = JSON.parse(invItem.use_effects);
   const appliedEffects: string[] = [];
 
@@ -373,8 +378,8 @@ itemRoutes.post('/inventory/:inventoryId/use', requireCharacterMiddleware(), asy
       await c.env.DB
         .prepare(
           `INSERT INTO character_conditions
-           (id, character_id, condition_id, is_active, duration_remaining_seconds, created_at)
-           VALUES (?, ?, ?, 1, ?, datetime('now'))`
+           (id, character_id, condition_id, duration_remaining_seconds)
+           VALUES (?, ?, ?, ?)`
         )
         .bind(nanoid(), characterId, condDef.id, duration)
         .run();
@@ -386,8 +391,7 @@ itemRoutes.post('/inventory/:inventoryId/use', requireCharacterMiddleware(), asy
   if (useEffects.removeCondition) {
     await c.env.DB
       .prepare(
-        `UPDATE character_conditions
-         SET is_active = 0, updated_at = datetime('now')
+        `DELETE FROM character_conditions
          WHERE character_id = ? AND condition_id IN (
            SELECT id FROM condition_definitions WHERE code = ?
          )`
@@ -395,25 +399,6 @@ itemRoutes.post('/inventory/:inventoryId/use', requireCharacterMiddleware(), asy
       .bind(characterId, useEffects.removeCondition)
       .run();
     appliedEffects.push(`Removed ${useEffects.removeCondition}`);
-  }
-
-  // Consume the item
-  if (invItem.quantity > 1) {
-    // Reduce stack
-    await c.env.DB
-      .prepare(
-        `UPDATE character_inventory
-         SET quantity = quantity - 1, updated_at = datetime('now')
-         WHERE id = ?`
-      )
-      .bind(inventoryId)
-      .run();
-  } else {
-    // Remove from inventory
-    await c.env.DB
-      .prepare('DELETE FROM character_inventory WHERE id = ?')
-      .bind(inventoryId)
-      .run();
   }
 
   return c.json({
@@ -431,15 +416,14 @@ itemRoutes.post('/inventory/:inventoryId/use', requireCharacterMiddleware(), asy
  * POST /items/inventory/:inventoryId/equip
  * Equip an item to a slot.
  */
-itemRoutes.post('/inventory/:inventoryId/equip', requireCharacterMiddleware(), zValidator('json', equipSchema), async (c) => {
+itemRoutes.post('/inventory/:inventoryId/equip', requireCharacterMiddleware(), async (c) => {
   const inventoryId = c.req.param('inventoryId');
   const characterId = c.get('characterId')!;
-  const { slot } = c.req.valid('json');
 
   // Get the inventory item
   const invItem = await c.env.DB
     .prepare(
-      `SELECT ci.*, id.name, id.item_type, id.item_subtype, id.equip_effects,
+      `SELECT ci.*, id.name, id.is_equippable, id.equipment_slot, id.equip_effects,
               id.required_tier, id.required_attributes
        FROM character_inventory ci
        JOIN item_definitions id ON ci.item_definition_id = id.id
@@ -450,8 +434,8 @@ itemRoutes.post('/inventory/:inventoryId/equip', requireCharacterMiddleware(), z
       id: string;
       equipped_slot: string | null;
       name: string;
-      item_type: string;
-      item_subtype: string | null;
+      is_equippable: number;
+      equipment_slot: string | null;
       equip_effects: string | null;
       required_tier: number;
       required_attributes: string | null;
@@ -472,26 +456,13 @@ itemRoutes.post('/inventory/:inventoryId/equip', requireCharacterMiddleware(), z
     }, 400);
   }
 
-  // Determine slot from item type if not specified
-  let equipSlot = slot;
+  // The item decides where it goes
+  const equipSlot = invItem.is_equippable ? invItem.equipment_slot : null;
   if (!equipSlot) {
-    switch (invItem.item_type) {
-      case 'WEAPON_MELEE':
-      case 'WEAPON_RANGED':
-        equipSlot = 'MAIN_HAND';
-        break;
-      case 'ARMOR':
-        equipSlot = 'TORSO';
-        break;
-      case 'ACCESSORY':
-        equipSlot = 'ACCESSORY_1';
-        break;
-      default:
-        return c.json({
-          success: false,
-          errors: [{ code: 'NOT_EQUIPABLE', message: 'This item cannot be equipped' }],
-        }, 400);
-    }
+    return c.json({
+      success: false,
+      errors: [{ code: 'NOT_EQUIPABLE', message: 'This item cannot be equipped' }],
+    }, 400);
   }
 
   // Check tier requirement
@@ -523,7 +494,7 @@ itemRoutes.post('/inventory/:inventoryId/equip', requireCharacterMiddleware(), z
     await c.env.DB
       .prepare(
         `UPDATE character_inventory
-         SET equipped_slot = NULL, updated_at = datetime('now')
+         SET equipped_slot = NULL
          WHERE id = ?`
       )
       .bind(existingEquipped.id)
@@ -537,7 +508,7 @@ itemRoutes.post('/inventory/:inventoryId/equip', requireCharacterMiddleware(), z
   await c.env.DB
     .prepare(
       `UPDATE character_inventory
-       SET equipped_slot = ?, updated_at = datetime('now')
+       SET equipped_slot = ?
        WHERE id = ?`
     )
     .bind(equipSlot, inventoryId)
@@ -560,7 +531,7 @@ itemRoutes.post('/inventory/:inventoryId/equip', requireCharacterMiddleware(), z
       unequipped: existingEquipped ? {
         inventoryId: existingEquipped.id,
       } : null,
-      message: `Equipped ${invItem.name} to ${equipSlot}.`,
+      message: `Equipped ${invItem.name}.`,
     },
   });
 });
@@ -610,7 +581,7 @@ itemRoutes.post('/inventory/:inventoryId/unequip', requireCharacterMiddleware(),
   await c.env.DB
     .prepare(
       `UPDATE character_inventory
-       SET equipped_slot = NULL, updated_at = datetime('now')
+       SET equipped_slot = NULL
        WHERE id = ?`
     )
     .bind(inventoryId)
@@ -627,7 +598,7 @@ itemRoutes.post('/inventory/:inventoryId/unequip', requireCharacterMiddleware(),
         name: invItem.name,
         previousSlot,
       },
-      message: `Unequipped ${invItem.name} from ${previousSlot}.`,
+      message: `Unequipped ${invItem.name}.`,
     },
   });
 });
@@ -703,7 +674,7 @@ itemRoutes.delete('/inventory/:inventoryId', requireCharacterMiddleware(), async
     await c.env.DB
       .prepare(
         `UPDATE character_inventory
-         SET quantity = quantity - ?, updated_at = datetime('now')
+         SET quantity = quantity - ?
          WHERE id = ?`
       )
       .bind(quantity, inventoryId)

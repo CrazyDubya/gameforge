@@ -14,6 +14,7 @@ export interface ButtonProps {
   type?: 'button' | 'submit' | 'reset';
   onClick?: (e: MouseEvent) => void;
   class?: string;
+  'aria-label'?: string;
 }
 
 export interface ButtonGroupProps {
@@ -31,6 +32,7 @@ export function Button({
   type = 'button',
   onClick,
   class: className,
+  'aria-label': ariaLabel,
 }: ButtonProps) {
   const classes = [
     styles.button,
@@ -49,6 +51,7 @@ export function Button({
       class={classes}
       disabled={disabled || loading}
       onClick={onClick}
+      aria-label={ariaLabel}
     >
       {loading ? (
         <span class={styles.spinner} aria-hidden="true" />

@@ -70,6 +70,7 @@ function useCountdown(deadline: string | undefined, onExpire?: () => void): numb
 
 function describeResult({ step, success, details }: StepResult): string {
   const roll = details?.roll as number[] | undefined;
+  if (typeof details?.message === 'string') return details.message;
   if (!roll) return success ? `Done: ${step}` : `Failed: ${step}`;
 
   const bonus = Number(details?.totalBonus ?? 0);

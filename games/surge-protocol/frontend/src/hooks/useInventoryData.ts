@@ -10,8 +10,6 @@ import { api } from '@/api/client';
 import {
   items,
   setItems,
-  equipItem,
-  unequipItem,
   setWeightCapacity,
   setLoadingInventory,
   setInventoryError,
@@ -79,37 +77,14 @@ export function useInventoryData() {
     }
   }, [characterId]);
 
-  /**
-   * Equip an item
-   */
-  const equip = useCallback(async (itemId: string, slot: string) => {
+  /** Equip or take off an item. The server decides the slot and what it replaces. */
+  const changeGear = useCallback(async (inventoryId: string, change: 'equip' | 'unequip') => {
     try {
-      // Optimistic update
-      equipItem(itemId, slot);
-      toast.success('Item equipped');
-      return true;
+      const { message } = await api.post<{ message: string }>(`/items/inventory/${inventoryId}/${change}`);
+      await loadInventory();
+      toast.success(message);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to equip item');
-      // Reload inventory to restore state
-      loadInventory();
-      return false;
-    }
-  }, [loadInventory]);
-
-  /**
-   * Unequip an item
-   */
-  const unequip = useCallback(async (itemId: string) => {
-    try {
-      // Optimistic update
-      unequipItem(itemId);
-      toast.success('Item unequipped');
-      return true;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to unequip item');
-      // Reload inventory to restore state
-      loadInventory();
-      return false;
+      toast.error(err instanceof Error ? err.message : `Failed to ${change} item`);
     }
   }, [loadInventory]);
 
@@ -174,8 +149,7 @@ export function useInventoryData() {
     // Actions
     loadInventory,
     refresh,
-    equip,
-    unequip,
+    changeGear,
     useItem,
     discardItem,
   };

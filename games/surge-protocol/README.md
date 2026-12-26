@@ -64,13 +64,12 @@ src/
 ├── cache/              # KV caching layer
 ├── db/                 # Database queries & seeding
 ├── game/
+│   ├── combat/         # Fight rules and enemies
 │   └── mechanics/      # Core game systems
 │       ├── dice.ts     # 2d6 resolution engine
-│       ├── combat.ts   # Combat calculations
 │       └── rating.ts   # Carrier rating system
 ├── middleware/         # Auth & validation
 ├── realtime/          # Durable Objects
-│   ├── combat.ts      # CombatSession DO
 │   ├── world.ts       # WorldClock DO
 │   └── war.ts         # WarTheater DO
 ├── services/          # External services
@@ -162,10 +161,6 @@ binding = "CACHE"
 binding = "ASSETS"
 
 [[durable_objects.bindings]]
-name = "COMBAT_SESSION"
-class_name = "CombatSession"
-
-[[durable_objects.bindings]]
 name = "WAR_THEATER"
 class_name = "WarTheater"
 
@@ -210,19 +205,14 @@ npm run lint:schema
 
 ### Durable Objects
 
-Three Durable Objects provide real-time game state:
+Two Durable Objects provide real-time game state:
 
-1. **CombatSession** - Turn-based combat with WebSocket connections
-   - Initiative calculation (2d6 + VEL)
-   - Action resolution and logging
-   - Real-time battlefield state
-
-2. **WarTheater** - Server-wide faction warfare
+1. **WarTheater** - Server-wide faction warfare
    - Territory control tracking
    - War score calculations
    - Player contribution aggregation
 
-3. **WorldClock** - Shared game time and environment
+2. **WorldClock** - Shared game time and environment
    - Game time progression (1 real second = 60 game seconds)
    - Dynamic weather system
    - Environmental effects on gameplay
@@ -310,7 +300,6 @@ When adding features:
 
 **Phase 3: Real-time Features** ✅ In Progress
 - WebSocket integration
-- Real-time combat
 - Faction wars
 - Dynamic world state
 
