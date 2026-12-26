@@ -84,8 +84,18 @@ export async function getCharacterByHandle(
     .first<Character>();
 }
 
+/** Credits a new courier starts with. */
+export const STARTING_CREDITS = 250;
+
+/** Company bike lent to every new courier; missions need a vehicle. */
+const STARTER_VEHICLE_ID = 'veh_bike_courier';
+
+/** Every new courier can at least steer the bike. */
+const STARTER_SKILL_CODE = 'DRIVING';
+
 /**
- * Create a new character.
+ * Create a new character with attributes, a bank account and a company bike.
+ * Everything is written in one batch, so a failure leaves nothing behind.
  */
 export async function createCharacter(
   db: D1Database,
@@ -97,37 +107,87 @@ export async function createCharacter(
     sex?: string;
     age?: number;
     currentLocationId?: string;
+    /** Values by attribute_definitions.id */
+    attributes?: Array<{ attributeId: string; value: number }>;
   }
 ): Promise<string> {
   const id = generateId();
   const omnideliverId = `OD-${crypto.randomUUID().toUpperCase()}`;
 
-  await db
-    .prepare(
-      `INSERT INTO characters (
-        id, player_id, legal_name, street_name, handle,
-        sex, age, omnideliver_id, employee_since, current_location_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`
-    )
-    .bind(
-      id,
-      data.playerId,
-      data.legalName,
-      data.streetName ?? null,
-      data.handle ?? null,
-      data.sex ?? null,
-      data.age ?? null,
-      omnideliverId,
-      data.currentLocationId ?? null
-    )
-    .run();
+  const [bike, skill] = await Promise.all([
+    db
+      .prepare('SELECT id, fuel_capacity, max_hull_points FROM vehicle_definitions WHERE id = ?')
+      .bind(STARTER_VEHICLE_ID)
+      .first<{ id: string; fuel_capacity: number; max_hull_points: number }>(),
+    db
+      .prepare('SELECT id FROM skill_definitions WHERE code = ?')
+      .bind(STARTER_SKILL_CODE)
+      .first<{ id: string }>(),
+  ]);
 
-  // Create rating components record
-  await db
-    .prepare('INSERT INTO rating_components (id, character_id) VALUES (?, ?)')
-    .bind(generateId(), id)
-    .run();
+  const statements = [
+    db
+      .prepare(
+        `INSERT INTO characters (
+          id, player_id, legal_name, street_name, handle,
+          sex, age, omnideliver_id, employee_since, current_location_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`
+      )
+      .bind(
+        id,
+        data.playerId,
+        data.legalName,
+        data.streetName ?? null,
+        data.handle ?? null,
+        data.sex ?? null,
+        data.age ?? null,
+        omnideliverId,
+        data.currentLocationId ?? null
+      ),
+    db
+      .prepare('INSERT INTO rating_components (id, character_id) VALUES (?, ?)')
+      .bind(generateId(), id),
+    db
+      .prepare(
+        'INSERT INTO character_finances (id, character_id, primary_currency_balance) VALUES (?, ?, ?)'
+      )
+      .bind(generateId(), id, STARTING_CREDITS),
+    ...(data.attributes ?? []).map(({ attributeId, value }) =>
+      db
+        .prepare(
+          `INSERT INTO character_attributes (id, character_id, attribute_id, base_value, current_value)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(generateId(), id, attributeId, value, value)
+    ),
+  ];
 
+  if (skill) {
+    statements.push(
+      db
+        .prepare(
+          'INSERT INTO character_skills (id, character_id, skill_id, current_level) VALUES (?, ?, ?, 1)'
+        )
+        .bind(generateId(), id, skill.id)
+    );
+  }
+
+  if (bike) {
+    const vehicleId = generateId();
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO character_vehicles (
+            id, character_id, vehicle_definition_id, current_fuel, current_hull_points,
+            ownership_type, owned_outright, corporate_issued, corporate_tracked
+          ) VALUES (?, ?, ?, ?, ?, 'CORPORATE', 0, 1, 1)`
+        )
+        .bind(vehicleId, id, bike.id, bike.fuel_capacity, bike.max_hull_points),
+      db.prepare('UPDATE characters SET active_vehicle_id = ? WHERE id = ?').bind(vehicleId, id)
+    );
+  }
+
+  await db.batch(statements);
   return id;
 }
 
@@ -230,13 +290,8 @@ export async function addCharacterXP(
 
   // Check tier thresholds (simplified - should use tier_definitions table)
   const tierThresholds = [0, 100, 250, 500, 1000, 2000, 4000, 8000, 16000, 32000];
-  let newTier = character.current_tier;
-  for (let i = tierThresholds.length - 1; i >= 0; i--) {
-    if (newLifetimeXP >= tierThresholds[i]!) {
-      newTier = i + 1;
-      break;
-    }
-  }
+  const earnedTier = tierThresholds.filter((threshold) => newLifetimeXP >= threshold).length;
+  const newTier = Math.max(character.current_tier, earnedTier); // never demote
 
   const tierUp = newTier > character.current_tier;
 
@@ -305,6 +360,12 @@ export async function getEffectiveAttribute(
 // MISSION QUERIES
 // =============================================================================
 
+/** mission_definitions columns under the names the API uses. */
+const MISSION_COLUMNS = `*,
+              tier_requirement as tier_minimum,
+              base_pay as base_credits,
+              xp_reward as base_xp`;
+
 /**
  * Get a mission definition by ID.
  */
@@ -313,7 +374,7 @@ export async function getMission(
   missionId: string
 ): Promise<MissionDefinition | null> {
   return db
-    .prepare('SELECT * FROM mission_definitions WHERE id = ?')
+    .prepare(`SELECT ${MISSION_COLUMNS} FROM mission_definitions WHERE id = ?`)
     .bind(missionId)
     .first<MissionDefinition>();
 }
@@ -329,11 +390,7 @@ export async function getAvailableMissions(
 ): Promise<MissionDefinition[]> {
   const result = await db
     .prepare(
-      `SELECT *,
-              tier_requirement as tier_minimum,
-              100 as tier_maximum,
-              base_pay as base_credits,
-              xp_reward as base_xp
+      `SELECT ${MISSION_COLUMNS}
        FROM mission_definitions
        WHERE tier_requirement <= ?
        AND is_repeatable = 1
@@ -365,52 +422,90 @@ export async function getActiveMission(
 }
 
 /**
- * Accept a mission.
- */
-export async function acceptMission(
-  db: D1Database,
-  characterId: string,
-  missionId: string,
-  deadlineMinutes?: number
-): Promise<string> {
-  const id = generateId();
-  const deadline = deadlineMinutes
-    ? `datetime('now', '+${deadlineMinutes} minutes')`
-    : null;
-
-  await db
-    .prepare(
-      `INSERT INTO character_missions (
-        id, character_id, mission_definition_id, status, accepted_at, deadline
-      ) VALUES (?, ?, ?, 'ACCEPTED', datetime('now'), ${deadline ? deadline : 'NULL'})`
-    )
-    .bind(id, characterId, missionId)
-    .run();
-
-  return id;
-}
-
-/**
- * Create a mission instance (for mission_instances table).
+ * Start a mission run: the run itself, its checkpoints (copied from
+ * mission_objectives), and the log entry, in one batch.
  */
 export async function createMissionInstance(
   db: D1Database,
   data: {
     missionId: string;
     characterId: string;
-    timeLimit?: number;
+    timeLimit: number;
+    state: Record<string, unknown>;
   }
 ): Promise<string> {
   const id = generateId();
+  const now = new Date();
+  const deadline = new Date(now.getTime() + data.timeLimit * 60_000);
 
-  await db
+  const objectives = await db
     .prepare(
-      `INSERT INTO mission_instances (
-        id, mission_id, character_id, status, time_limit_minutes, started_at
-      ) VALUES (?, ?, ?, 'IN_PROGRESS', ?, datetime('now'))`
+      `SELECT sequence_order, objective_type, title, description, completion_conditions, is_optional
+       FROM mission_objectives
+       WHERE mission_definition_id = ?
+       ORDER BY sequence_order ASC`
     )
-    .bind(id, data.missionId, data.characterId, data.timeLimit ?? null)
-    .run();
+    .bind(data.missionId)
+    .all<{
+      sequence_order: number;
+      objective_type: string;
+      title: string;
+      description: string | null;
+      completion_conditions: string | null;
+      is_optional: number;
+    }>();
+
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO character_missions (
+          id, mission_definition_id, character_id, status, accepted_at, started_at,
+          time_limit_minutes, deadline, current_state, cargo_current_condition
+        ) VALUES (?, ?, ?, 'IN_PROGRESS', ?, ?, ?, ?, ?, 100)`
+      )
+      .bind(
+        id,
+        data.missionId,
+        data.characterId,
+        now.toISOString(),
+        now.toISOString(),
+        data.timeLimit,
+        deadline.toISOString(),
+        JSON.stringify(data.state)
+      ),
+    ...objectives.results.map((o) =>
+      db
+        .prepare(
+          `INSERT INTO mission_checkpoints (
+            id, mission_instance_id, sequence_order, checkpoint_type, title, description,
+            checkpoint_data, is_optional, is_completed
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`
+        )
+        .bind(
+          generateId(),
+          id,
+          o.sequence_order,
+          o.objective_type,
+          o.title,
+          o.description,
+          o.completion_conditions,
+          o.is_optional ?? 0
+        )
+    ),
+    db
+      .prepare(
+        `INSERT INTO mission_log (id, mission_instance_id, event_type, event_data, created_at)
+         VALUES (?, ?, 'MISSION_STARTED', ?, datetime('now'))`
+      )
+      .bind(
+        generateId(),
+        id,
+        JSON.stringify({ missionId: data.missionId, characterId: data.characterId })
+      ),
+    db
+      .prepare('UPDATE rating_components SET missions_accepted = missions_accepted + 1 WHERE character_id = ?')
+      .bind(data.characterId),
+  ]);
 
   return id;
 }
@@ -1212,8 +1307,8 @@ export async function getSkillCheckData(
     .prepare(
       `SELECT id.passive_effects, id.equip_effects
        FROM character_inventory ci
-       JOIN item_definitions id ON ci.item_id = id.id
-       WHERE ci.character_id = ? AND ci.is_equipped = 1
+       JOIN item_definitions id ON ci.item_definition_id = id.id
+       WHERE ci.character_id = ? AND ci.equipped_slot IS NOT NULL
        AND (id.passive_effects IS NOT NULL OR id.equip_effects IS NOT NULL)`
     )
     .bind(characterId)
@@ -1251,77 +1346,9 @@ export async function getSkillCheckData(
     }
   }
 
-  // Get active condition penalties
-  // Conditions can have stat_modifiers or skill penalties
-  // Get active condition penalties
-  // Conditions can have stat_modifiers or skill penalties
-  // Schema: character_conditions has effects_data, but we might store modifiers in text fields too
-  // Based on current schema (0012), it has effects_data (JSON) directly.
-  // But wait, the code below expects `stat_modifiers`, `attribute_modifiers`.
-  // 0012 schema has `effects_data`.
-  // If the data is in `effects_data`, we need to parse that.
-  // OR maybe `character_conditions` DOES have those columns?
-  // PRAGMA showed: `effects_data`. It DID NOT show `stat_modifiers`.
-  // So `src/db/queries.ts` is doubly broken. It expects columns that don't exist.
-
-  // For now, I will just select `effects_data` and NOT join.
-  // And I will try to adapt the loop, or just return empty penalties if format mismatch.
-  // The goal is to STOP THE ERROR.
-
-  const activeConditions = await db
-    .prepare(
-      `SELECT cc.effects_data, cc.value as current_stacks
-       FROM character_conditions cc
-       WHERE cc.character_id = ?
-       AND (cc.duration_seconds IS NULL OR cc.expires_at > datetime('now'))`
-    )
-    .bind(characterId)
-    .all<{
-      effects_data: string | null;
-      current_stacks: number;
-    }>();
-
-  let conditionPenalty = 0;
-  for (const _cond of activeConditions.results) {
-    // const stacks = cond.current_stacks || 1;
-
-    // Check stat_modifiers for skill penalties
-    // TODO: Parse effects_data (JSON) to find modifiers. 
-    // For now, we skip this to prevent errors as schema changed.
-    /*
-    if (cond.stat_modifiers) {
-      try {
-        const modifiers = JSON.parse(cond.stat_modifiers) as Record<string, unknown>;
-        // Check for global skill penalty
-        if (typeof modifiers.skill_check_penalty === 'number') {
-          conditionPenalty += modifiers.skill_check_penalty * stacks;
-        }
-        // Check for specific skill penalty
-        if (modifiers.skill_penalties && typeof modifiers.skill_penalties === 'object') {
-          const penalties = modifiers.skill_penalties as Record<string, number>;
-          if (penalties[skillCode]) {
-            conditionPenalty += penalties[skillCode] * stacks;
-          }
-        }
-      } catch {
-        // Invalid JSON, skip
-      }
-    }
-
-    // Check attribute_modifiers that might affect the governing attribute
-    if (cond.attribute_modifiers && skillDef.attr_code) {
-      try {
-        const modifiers = JSON.parse(cond.attribute_modifiers) as Record<string, number>;
-        if (modifiers[skillDef.attr_code]) {
-          // Already accounted for in bonus_from_conditions, but double-check
-          // This would apply to the attribute, not directly to skill
-        }
-      } catch {
-        // Invalid JSON, skip
-      }
-    }
-    */
-  }
+  // Conditions have no per-skill modifiers in the schema; attribute changes from
+  // conditions are already in effective_value above.
+  const conditionPenalty = 0;
 
   // Calculate total bonus
   const totalBonus = skillLevel + attrModifier + equipmentBonus - conditionPenalty;

@@ -24,6 +24,7 @@ import {
   healthPercent,
   humanityPercent,
   totalCredits,
+  xpToNextTier,
 } from '@/stores/characterStore';
 import styles from './Character.module.css';
 
@@ -42,14 +43,13 @@ export function Character() {
   const attributeData: CharacterType['attributes'] = {
     reflex: getAttributeValue('AGI'),
     tech: getAttributeValue('INT'),
-    cool: getAttributeValue('CHA'),
-    body: getAttributeValue('STR'),
-    empathy: getAttributeValue('WIL'),
+    cool: getAttributeValue('PRE'),
+    body: getAttributeValue('PWR'),
+    empathy: getAttributeValue('EMP'),
   };
 
-  // Calculate XP progress (placeholder calculation)
-  const xpToNext = char ? char.currentTier * 1000 : 1000;
-  const xpPercent = char ? ((char.currentXp || 0) / xpToNext) * 100 : 0;
+  const xpToNext = xpToNextTier.value;
+  const xpPercent = Math.min(100, ((char?.currentXp || 0) / xpToNext) * 100);
 
   // Transform equipped to augmentations format (placeholder)
   const augmentations: Augmentation[] = equipped.value.map((eq, idx) => ({

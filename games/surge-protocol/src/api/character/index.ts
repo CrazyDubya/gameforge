@@ -4,6 +4,7 @@
  * Endpoints:
  * - POST /characters - Create new character
  * - GET /characters - List user's characters
+ * - GET /characters/creation-options - Attributes, points and builds for a new character
  * - GET /characters/:id - Get character details
  * - PATCH /characters/:id - Update character
  * - POST /characters/:id/select - Select as active character
@@ -26,6 +27,7 @@ import {
   getCharacterAttributes,
   getCharacterInventory,
   createCharacter,
+  STARTING_CREDITS,
 } from '../../db';
 
 // =============================================================================
@@ -42,22 +44,50 @@ type Bindings = {
 // VALIDATION SCHEMAS
 // =============================================================================
 
+// Must exist in enum_sex_type
+const SEXES = ['MALE', 'FEMALE', 'NONBINARY', 'INTERSEX', 'SYNTHETIC', 'NONE', 'UNKNOWN'] as const;
+
+const MAX_CHARACTERS = 3;
+
+/** Points to spend on top of every attribute's base value. */
+const BONUS_POINTS = 4;
+
+/** Ready-made attribute spreads. Each one spends exactly the points available. */
+const BUILDS = [
+  {
+    code: 'RUNNER',
+    name: 'Runner',
+    description: 'Fast on the road and hard to hit.',
+    attributes: { PWR: 4, END: 6, AGI: 7, VEL: 8, INT: 4, PRC: 6, RSN: 5, PRE: 5, EMP: 4 },
+  },
+  {
+    code: 'GHOST',
+    name: 'Ghost',
+    description: 'In, out, and never on camera.',
+    attributes: { PWR: 4, END: 4, AGI: 8, VEL: 5, INT: 7, PRC: 7, RSN: 5, PRE: 4, EMP: 5 },
+  },
+  {
+    code: 'FIXER',
+    name: 'Fixer',
+    description: 'Talks through what others fight through.',
+    attributes: { PWR: 4, END: 5, AGI: 4, VEL: 5, INT: 6, PRC: 6, RSN: 6, PRE: 8, EMP: 5 },
+  },
+  {
+    code: 'ENFORCER',
+    name: 'Enforcer',
+    description: 'The package arrives. So do you.',
+    attributes: { PWR: 8, END: 8, AGI: 6, VEL: 6, INT: 3, PRC: 5, RSN: 4, PRE: 6, EMP: 3 },
+  },
+];
+
 const createCharacterSchema = z.object({
   legalName: z.string().min(2).max(100),
   streetName: z.string().min(2).max(50).optional(),
   handle: z.string().min(3).max(20).regex(/^[a-zA-Z0-9_-]+$/).optional(),
-  sex: z.enum(['MALE', 'FEMALE', 'NONBINARY', 'SYNTHETIC', 'UNKNOWN']).optional(),
+  sex: z.enum(SEXES).optional(),
   age: z.number().int().min(16).max(120).optional(),
-  attributes: z.object({
-    PWR: z.number().int().min(1).max(10),
-    AGI: z.number().int().min(1).max(10),
-    END: z.number().int().min(1).max(10),
-    VEL: z.number().int().min(1).max(10),
-    INT: z.number().int().min(1).max(10),
-    WIS: z.number().int().min(1).max(10),
-    EMP: z.number().int().min(1).max(10),
-    PRC: z.number().int().min(1).max(10),
-  }).optional(),
+  // Codes and totals are checked against attribute_definitions in the route
+  attributes: z.record(z.number().int()).optional(),
 });
 
 const updateCharacterSchema = z.object({
@@ -74,6 +104,84 @@ export const characterRoutes = new Hono<{ Bindings: Bindings; Variables: AuthVar
 // Apply auth middleware to all routes
 characterRoutes.use('*', authMiddleware());
 
+interface AttributeRule {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  base_value: number;
+  min_value: number;
+  max_value: number;
+}
+
+/** Attribute definitions, and how many points a new character must spend. */
+async function getAttributeRules(
+  db: D1Database
+): Promise<{ attributes: AttributeRule[]; totalPoints: number }> {
+  const { results } = await db
+    .prepare('SELECT * FROM attribute_definitions ORDER BY display_order ASC')
+    .all<AttributeRule>();
+
+  const attributes = results.map((a) => ({
+    ...a,
+    base_value: a.base_value ?? 5,
+    min_value: a.min_value ?? 1,
+    max_value: a.max_value ?? 10,
+  }));
+  return {
+    attributes,
+    totalPoints: attributes.reduce((sum, a) => sum + a.base_value, BONUS_POINTS),
+  };
+}
+
+/** Explain what is wrong with a point spread, or return null if it is valid. */
+function findAttributeError(
+  values: Record<string, number>,
+  rules: { attributes: AttributeRule[]; totalPoints: number }
+): string | null {
+  const known = new Set(rules.attributes.map((a) => a.code));
+  const unknown = Object.keys(values).filter((code) => !known.has(code));
+  if (unknown.length > 0) return `Unknown attributes: ${unknown.join(', ')}`;
+
+  for (const { code, min_value, max_value } of rules.attributes) {
+    const value = values[code];
+    if (value === undefined) return `Missing attribute: ${code}`;
+    if (value < min_value || value > max_value) {
+      return `${code} must be between ${min_value} and ${max_value}`;
+    }
+  }
+
+  const total = Object.values(values).reduce((sum, v) => sum + v, 0);
+  return total === rules.totalPoints
+    ? null
+    : `Attribute points must total ${rules.totalPoints}, got ${total}`;
+}
+
+/**
+ * GET /characters/creation-options
+ * Everything the creation form needs, so it cannot drift from the rules here.
+ */
+characterRoutes.get('/creation-options', async (c) => {
+  const { attributes, totalPoints } = await getAttributeRules(c.env.DB);
+
+  return c.json({
+    success: true,
+    data: {
+      attributes: attributes.map((a) => ({
+        code: a.code,
+        name: a.name,
+        description: a.description,
+        base: a.base_value,
+        min: a.min_value,
+        max: a.max_value,
+      })),
+      totalPoints,
+      builds: BUILDS,
+      startingCredits: STARTING_CREDITS,
+    },
+  });
+});
+
 /**
  * POST /characters
  * Create a new character for the authenticated user.
@@ -82,85 +190,65 @@ characterRoutes.post('/', zValidator('json', createCharacterSchema), async (c) =
   const userId = c.get('userId');
   const data = c.req.valid('json');
 
-  // Check character limit (max 3 per user)
   const existingCount = await c.env.DB
     .prepare('SELECT COUNT(*) as count FROM characters WHERE player_id = ?')
     .bind(userId)
     .first<{ count: number }>();
 
-  if (existingCount && existingCount.count >= 3) {
+  if (existingCount && existingCount.count >= MAX_CHARACTERS) {
     return c.json({
       success: false,
-      errors: [{ code: 'CHARACTER_LIMIT', message: 'Maximum 3 characters per account' }],
+      errors: [{
+        code: 'CHARACTER_LIMIT',
+        message: `Maximum ${MAX_CHARACTERS} characters per account`,
+      }],
     }, 400);
   }
 
-  // Check handle uniqueness
+  const handleTaken = () => c.json({
+    success: false,
+    errors: [{ code: 'HANDLE_TAKEN', message: 'Handle already in use' }],
+  }, 409);
+
+  // "Ghost" and "ghost" would be indistinguishable to other players
   if (data.handle) {
     const handleExists = await c.env.DB
-      .prepare('SELECT id FROM characters WHERE handle = ?')
+      .prepare('SELECT id FROM characters WHERE handle = ? COLLATE NOCASE')
       .bind(data.handle)
       .first();
 
-    if (handleExists) {
-      return c.json({
-        success: false,
-        errors: [{ code: 'HANDLE_TAKEN', message: 'Handle already in use' }],
-      }, 409);
-    }
+    if (handleExists) return handleTaken();
   }
 
-  // Validate attribute point buy (if provided)
-  if (data.attributes) {
-    const totalPoints = Object.values(data.attributes).reduce((sum, v) => sum + v, 0);
-    const expectedPoints = 40; // 8 attributes * 5 base
-    if (totalPoints !== expectedPoints) {
-      return c.json({
-        success: false,
-        errors: [{
-          code: 'INVALID_ATTRIBUTES',
-          message: `Attribute points must total ${expectedPoints}, got ${totalPoints}`,
-        }],
-      }, 400);
-    }
+  const rules = await getAttributeRules(c.env.DB);
+  const attributeError = data.attributes ? findAttributeError(data.attributes, rules) : null;
+  if (attributeError) {
+    return c.json({
+      success: false,
+      errors: [{ code: 'INVALID_ATTRIBUTES', message: attributeError }],
+    }, 400);
   }
 
-  // Create character
-  const characterId = await createCharacter(c.env.DB, {
-    playerId: userId,
-    legalName: data.legalName,
-    streetName: data.streetName,
-    handle: data.handle,
-    sex: data.sex,
-    age: data.age,
-  });
-
-  // Initialize attributes if provided
-  if (data.attributes) {
-    const attributeCodes = ['PWR', 'AGI', 'END', 'VEL', 'INT', 'WIS', 'EMP', 'PRC'];
-
-    for (const code of attributeCodes) {
-      const value = data.attributes[code as keyof typeof data.attributes];
-
-      // Get attribute definition ID
-      const attrDef = await c.env.DB
-        .prepare('SELECT id FROM attribute_definitions WHERE code = ?')
-        .bind(code)
-        .first<{ id: string }>();
-
-      if (attrDef) {
-        await c.env.DB
-          .prepare(
-            `INSERT INTO character_attributes (id, character_id, attribute_id, base_value, current_value)
-             VALUES (?, ?, ?, ?, ?)`
-          )
-          .bind(nanoid(), characterId, attrDef.id, value, value)
-          .run();
-      }
-    }
+  let characterId: string;
+  try {
+    characterId = await createCharacter(c.env.DB, {
+      playerId: userId,
+      legalName: data.legalName,
+      streetName: data.streetName,
+      handle: data.handle,
+      sex: data.sex,
+      age: data.age,
+      attributes: rules.attributes.map((a) => ({
+        attributeId: a.id,
+        value: data.attributes?.[a.code] ?? a.base_value,
+      })),
+    });
+  } catch (err) {
+    // Someone else took the handle between the check and the insert
+    if (String(err).includes('UNIQUE constraint failed: characters.handle')) return handleTaken();
+    throw err;
   }
 
-  // Fetch created character
   const character = await getCharacter(c.env.DB, characterId);
 
   return c.json({

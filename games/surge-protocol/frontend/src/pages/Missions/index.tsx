@@ -11,16 +11,16 @@ import {
   MissionFilters,
   MissionCard,
   MissionDetail,
-  ActiveMissionTracker,
+  CurrentMission,
 } from '@components/game';
 import type { MissionSortOption } from '@components/game';
 import { useMissionData } from '@/hooks';
 import {
   availableMissions,
-  activeMission,
   canAcceptNew,
   missionError,
 } from '@/stores/missionStore';
+import { toMission } from '@/utils/missions';
 import styles from './Missions.module.css';
 
 export function Missions() {
@@ -28,7 +28,6 @@ export function Missions() {
   const {
     isLoading,
     acceptMission,
-    abandonMission,
     refresh,
   } = useMissionData();
 
@@ -41,38 +40,7 @@ export function Missions() {
   // Selected mission for detail view
   const [selectedMission, setSelectedMission] = useState<Mission | null>(null);
 
-  // Transform store data to component format (store uses 'title' and 'missionType')
-  const missionList: Mission[] = availableMissions.value.map((m) => ({
-    id: m.id,
-    title: m.title,
-    description: m.description || '',
-    type: m.missionType.toLowerCase() as MissionType,
-    difficulty: m.difficulty.toLowerCase() as MissionDifficulty,
-    status: 'available',
-    reward: {
-      credits: m.baseCredits,
-      xp: m.baseXp,
-      reputation: m.baseReputation,
-    },
-    timeLimit: m.timeLimit ? m.timeLimit * 60 : undefined, // Convert minutes to seconds
-  }));
-
-  // Transform active mission (using nested structure)
-  const activeMissionData: Mission | null = activeMission.value
-    ? {
-        id: activeMission.value.instance.id,
-        title: activeMission.value.definition.title,
-        description: activeMission.value.definition.description || '',
-        type: activeMission.value.definition.missionType.toLowerCase() as MissionType,
-        difficulty: activeMission.value.definition.difficulty.toLowerCase() as MissionDifficulty,
-        status: 'active',
-        reward: {
-          credits: activeMission.value.definition.baseCredits || 0,
-          xp: activeMission.value.definition.baseXp || 0,
-        },
-        timeLimit: activeMission.value.definition.timeLimit,
-      }
-    : null;
+  const missionList = availableMissions.value.map(toMission);
 
   // Filter handlers
   const handleTypeToggle = (type: MissionType) => {
@@ -144,17 +112,6 @@ export function Missions() {
     }
   };
 
-  const handleDeclineMission = (_missionId: string) => {
-    setSelectedMission(null);
-  };
-
-  const handleAbandonMission = async () => {
-    const success = await abandonMission();
-    if (success) {
-      setSelectedMission(null);
-    }
-  };
-
   // Loading state
   if (isLoading && missionList.length === 0) {
     return (
@@ -191,21 +148,7 @@ export function Missions() {
     <div class={styles.missions}>
       {/* Sidebar: Active Mission & Filters */}
       <aside class={styles.sidebar}>
-        {/* Active Mission Tracker */}
-        {activeMissionData ? (
-          <ActiveMissionTracker
-            mission={activeMissionData}
-            onView={() => setSelectedMission(activeMissionData)}
-            onAbandon={handleAbandonMission}
-          />
-        ) : (
-          <Card variant="outlined" padding="md">
-            <h3 class={styles.noActiveTitle}>No Active Mission</h3>
-            <p class={styles.noActiveText}>
-              Select a mission from the board to get started.
-            </p>
-          </Card>
-        )}
+        <CurrentMission />
 
         {/* Filters */}
         <MissionFilters
@@ -251,7 +194,6 @@ export function Missions() {
                   ? () => handleAcceptMission(selectedMission.id)
                   : undefined
               }
-              onDecline={() => handleDeclineMission(selectedMission.id)}
               onClose={() => setSelectedMission(null)}
             />
           </div>
@@ -279,7 +221,7 @@ export function Missions() {
                 key={mission.id}
                 mission={mission}
                 onAccept={
-                  canAcceptNew.value && !activeMissionData
+                  canAcceptNew.value
                     ? () => handleAcceptMission(mission.id)
                     : undefined
                 }

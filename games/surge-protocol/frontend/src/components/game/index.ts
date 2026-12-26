@@ -29,7 +29,8 @@ export type { MissionDetailProps } from './MissionDetail';
 
 // Active Mission Tracker
 export { ActiveMissionTracker } from './ActiveMissionTracker';
-export type { ActiveMissionTrackerProps, MissionObjective } from './ActiveMissionTracker';
+export type { ActiveMissionTrackerProps } from './ActiveMissionTracker';
+export { CurrentMission } from './CurrentMission';
 
 // Algorithm Panel (compact)
 export { AlgorithmPanel, AlgorithmIndicator } from './AlgorithmPanel';

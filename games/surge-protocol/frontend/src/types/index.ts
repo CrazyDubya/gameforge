@@ -79,6 +79,7 @@ export interface Mission {
   status: MissionStatus;
   difficulty: MissionDifficulty;
   timeLimit?: number; // in seconds
+  deadline?: string; // set while active
   reward: MissionReward;
   origin?: Location;
   destination?: Location;

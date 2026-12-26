@@ -16,6 +16,7 @@ import {
   setFactions,
   setEquipped,
   setConditions,
+  setFinances,
   setLoadingCharacter,
   setLoadingStats,
   setCharacterError,
@@ -28,6 +29,50 @@ import { activeCharacterId } from '@/stores/authStore';
 // Computed loading state
 const isLoading = computed(() => isLoadingCharacter.value || isLoadingStats.value);
 
+async function loadCharacterRow(characterId: string): Promise<void> {
+  setLoadingCharacter(true);
+  setCharacterError(null);
+
+  try {
+    const { character: charData } = await characterService.get(characterId);
+
+    setCharacter({
+      id: charData.id,
+      handle: charData.handle,
+      legalName: charData.legal_name,
+      streetName: charData.street_name,
+      omniDeliverId: charData.omnideliver_id,
+      currentTier: charData.current_tier,
+      carrierRating: charData.carrier_rating,
+      currentXp: charData.current_xp,
+      currentHealth: charData.current_health,
+      maxHealth: charData.max_health,
+      currentHumanity: charData.current_humanity,
+      maxHumanity: charData.max_humanity,
+      isActive: charData.is_active,
+      isDead: charData.is_dead,
+    });
+  } catch (err) {
+    setCharacterError(err instanceof Error ? err.message : 'Failed to load character');
+  } finally {
+    setLoadingCharacter(false);
+  }
+}
+
+async function loadFinances(characterId: string): Promise<void> {
+  try {
+    const { finances } = await characterService.getInventory(characterId);
+    setFinances(finances ?? null);
+  } catch (err) {
+    console.error('Failed to load finances:', err);
+  }
+}
+
+/** Reload what a mission changes: XP, tier, rating and money. */
+export async function refreshCharacter(characterId: string): Promise<void> {
+  await Promise.all([loadCharacterRow(characterId), loadFinances(characterId)]);
+}
+
 export function useCharacterData() {
   const characterId = activeCharacterId.value;
 
@@ -35,35 +80,7 @@ export function useCharacterData() {
    * Load basic character data
    */
   const loadCharacter = useCallback(async () => {
-    if (!characterId) return;
-
-    setLoadingCharacter(true);
-    setCharacterError(null);
-
-    try {
-      const { character: charData } = await characterService.get(characterId);
-
-      setCharacter({
-        id: charData.id,
-        handle: charData.handle,
-        legalName: charData.legal_name,
-        streetName: charData.street_name,
-        omniDeliverId: charData.omnideliver_id,
-        currentTier: charData.current_tier,
-        carrierRating: charData.carrier_rating,
-        currentXp: charData.current_xp,
-        currentHealth: charData.current_health,
-        maxHealth: charData.max_health,
-        currentHumanity: charData.current_humanity,
-        maxHumanity: charData.max_humanity,
-        isActive: charData.is_active,
-        isDead: charData.is_dead,
-      });
-    } catch (err) {
-      setCharacterError(err instanceof Error ? err.message : 'Failed to load character');
-    } finally {
-      setLoadingCharacter(false);
-    }
+    if (characterId) await loadCharacterRow(characterId);
   }, [characterId]);
 
   /**
@@ -152,11 +169,11 @@ export function useCharacterData() {
     if (!characterId) return;
 
     await Promise.all([
-      loadCharacter(),
+      refreshCharacter(characterId),
       loadStats(),
       loadFactions(),
     ]);
-  }, [loadCharacter, loadStats, loadFactions, characterId]);
+  }, [loadStats, loadFactions, characterId]);
 
   /**
    * Refresh character data
@@ -187,6 +204,11 @@ export function useCharacterData() {
 // Helper functions to get human-readable names
 function getAttributeName(code: string): string {
   const names: Record<string, string> = {
+    PWR: 'Power',
+    END: 'Endurance',
+    RSN: 'Reason',
+    PRE: 'Presence',
+    EMP: 'Empathy',
     STR: 'Strength',
     AGI: 'Agility',
     VIT: 'Vitality',
@@ -203,6 +225,7 @@ function getSkillName(code: string): string {
   const names: Record<string, string> = {
     FIREARMS: 'Firearms',
     MELEE: 'Melee Combat',
+    OBSERVATION: 'Observation',
     STEALTH: 'Stealth',
     HACKING: 'Hacking',
     ENGINEERING: 'Engineering',

@@ -249,6 +249,69 @@
   color: var(--text-dim);
 }
 
+.fieldError {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--accent-danger);
+}
+
+.input.invalid {
+  border-color: var(--accent-danger);
+}
+
+.formRow .input,
+.formRow .select,
+.inputWithPrefix .input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* ===========================================
+   BUILDS
+   =========================================== */
+
+.builds {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3);
+}
+
+@media (max-width: 480px) {
+  .builds {
+    grid-template-columns: 1fr;
+  }
+}
+
+.build {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.build:hover,
+.build:focus-visible,
+.buildSelected {
+  border-color: var(--accent-algorithm);
+}
+
+.buildText {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.buildName {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
 /* ===========================================
    ATTRIBUTES
    =========================================== */
@@ -431,7 +494,7 @@
 
 .attrSummary {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: var(--space-2);
 }
 

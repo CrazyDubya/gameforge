@@ -43,6 +43,8 @@ export function MissionCard({
   const isAvailable = mission.status === 'available';
   const timeRemaining = mission.timeLimit ? formatTime(mission.timeLimit) : null;
 
+  const hasFooter = !isAvailable || !!(onView || onDecline || onAccept);
+
   const classes = [
     styles.mission,
     isActive && styles.active,
@@ -76,6 +78,12 @@ export function MissionCard({
               <span class={styles.metaValue}>+{mission.reward.xp}</span>
             </div>
           )}
+          {mission.timeLimit && !isActive && (
+            <div class={styles.metaItem}>
+              <span class={styles.metaLabel}>Time</span>
+              <span class={styles.metaValue}>{Math.round(mission.timeLimit / 60)} min</span>
+            </div>
+          )}
           {mission.reward.reputation && (
             <div class={styles.metaItem}>
               <span class={styles.metaLabel}>Rep</span>
@@ -102,29 +110,40 @@ export function MissionCard({
         )}
       </div>
 
-      <div class={styles.footer}>
-        {isAvailable && (
-          <>
-            <Button variant="ghost" size="sm" onClick={onDecline}>
-              Decline
+      {hasFooter && (
+        <div class={styles.footer}>
+          {isAvailable && (
+            <>
+              {onView && (
+                <Button variant="ghost" size="sm" onClick={onView}>
+                  Details
+                </Button>
+              )}
+              {onDecline && (
+                <Button variant="ghost" size="sm" onClick={onDecline}>
+                  Decline
+                </Button>
+              )}
+              {onAccept && (
+                <Button variant="primary" size="sm" onClick={onAccept}>
+                  Accept
+                </Button>
+              )}
+            </>
+          )}
+          {isActive && (
+            <Button variant="secondary" size="sm" fullWidth onClick={onView}>
+              View Details
             </Button>
-            <Button variant="primary" size="sm" onClick={onAccept}>
-              Accept
-            </Button>
-          </>
-        )}
-        {isActive && (
-          <Button variant="secondary" size="sm" fullWidth onClick={onView}>
-            View Details
-          </Button>
-        )}
-        {mission.status === 'completed' && (
-          <Badge variant="success" size="md">Completed</Badge>
-        )}
-        {mission.status === 'failed' && (
-          <Badge variant="danger" size="md">Failed</Badge>
-        )}
-      </div>
+          )}
+          {mission.status === 'completed' && (
+            <Badge variant="success" size="md">Completed</Badge>
+          )}
+          {mission.status === 'failed' && (
+            <Badge variant="danger" size="md">Failed</Badge>
+          )}
+        </div>
+      )}
     </Card>
   );
 }

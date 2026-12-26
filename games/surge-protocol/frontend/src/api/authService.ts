@@ -8,6 +8,10 @@ import {
   type User,
   type Character,
 } from '@/stores/authStore';
+import { clearAlgorithmData } from '@/stores/algorithmStore';
+import { clearCharacterData } from '@/stores/characterStore';
+import { clearInventoryData } from '@/stores/inventoryStore';
+import { clearMissionData } from '@/stores/missionStore';
 
 // =============================================================================
 // TYPES
@@ -169,6 +173,11 @@ export const authService = {
         `/characters/${characterId}/select`
       );
 
+      // Pages only load data they do not have, so drop the previous character's
+      clearCharacterData();
+      clearMissionData();
+      clearInventoryData();
+      clearAlgorithmData();
       authStore.setActiveCharacter(characterId, {
         accessToken: response.accessToken,
         refreshToken: response.refreshToken,

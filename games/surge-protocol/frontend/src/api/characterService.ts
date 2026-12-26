@@ -22,18 +22,30 @@ export interface CreateCharacterRequest {
   legalName: string;
   streetName?: string;
   handle?: string;
-  sex: 'MALE' | 'FEMALE' | 'OTHER';
+  sex: string;
   age: number;
-  attributes: {
-    STR: number;
-    AGI: number;
-    VIT: number;
-    INT: number;
-    PRC: number;
-    CHA: number;
-    WIL: number;
-    VEL: number;
-  };
+  /** Points by attribute code; see CreationOptions */
+  attributes: Record<string, number>;
+}
+
+/** Rules for a new character */
+export interface CreationOptions {
+  attributes: Array<{
+    code: string;
+    name: string;
+    description: string | null;
+    base: number;
+    min: number;
+    max: number;
+  }>;
+  totalPoints: number;
+  startingCredits: number;
+  builds: Array<{
+    code: string;
+    name: string;
+    description: string;
+    attributes: Record<string, number>;
+  }>;
 }
 
 export interface UpdateCharacterRequest {
@@ -216,6 +228,11 @@ const DEFAULT_CARRY_CAPACITY = 100;
 // =============================================================================
 
 export const characterService = {
+  /** Attributes, point total and ready-made builds for the creation form */
+  async getCreationOptions(): Promise<CreationOptions> {
+    return api.get('/characters/creation-options');
+  },
+
   /**
    * Create a new character (max 3 per user)
    */

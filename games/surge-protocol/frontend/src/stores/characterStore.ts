@@ -135,10 +135,20 @@ export const primaryAttributes = computed(() => {
     END: attrs.find((a) => a.code === 'END')?.value ?? 0,
     VEL: attrs.find((a) => a.code === 'VEL')?.value ?? 0,
     INT: attrs.find((a) => a.code === 'INT')?.value ?? 0,
-    WIS: attrs.find((a) => a.code === 'WIS')?.value ?? 0,
+    RSN: attrs.find((a) => a.code === 'RSN')?.value ?? 0,
+    PRE: attrs.find((a) => a.code === 'PRE')?.value ?? 0,
     EMP: attrs.find((a) => a.code === 'EMP')?.value ?? 0,
     PRC: attrs.find((a) => a.code === 'PRC')?.value ?? 0,
   };
+});
+
+/** Lifetime XP at which each tier starts; matches addCharacterXP on the server */
+const TIER_XP = [0, 100, 250, 500, 1000, 2000, 4000, 8000, 16000, 32000];
+
+/** Lifetime XP needed for the next tier (or for the top tier, once there) */
+export const xpToNextTier = computed(() => {
+  const tier = character.value?.currentTier ?? 1;
+  return TIER_XP[Math.min(tier, TIER_XP.length - 1)];
 });
 
 /** Total credits (including escrow) */

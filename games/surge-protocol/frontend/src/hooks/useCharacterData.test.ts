@@ -13,6 +13,7 @@ vi.mock('@/api', () => ({
     get: vi.fn(),
     getStats: vi.fn(),
     getFactions: vi.fn(),
+    getInventory: vi.fn().mockResolvedValue({ inventory: [], finances: undefined }),
   },
 }));
 

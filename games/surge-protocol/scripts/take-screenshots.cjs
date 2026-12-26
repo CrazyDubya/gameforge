@@ -8,7 +8,8 @@
  *   node scripts/take-screenshots.cjs            # needs Playwright
  *
  * It resets the demo account (ghost@surge.test) in the LOCAL database, signs up
- * through the UI, loads scripts/screenshot-fixtures.sql, then visits each page.
+ * and plays a first delivery through the UI, loads scripts/screenshot-fixtures.sql,
+ * then visits each page.
  * Each page must show its expected text; otherwise the script exits with 1.
  */
 
@@ -19,7 +20,6 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'screenshots');
 const UI = process.env.FRONTEND_URL || 'http://localhost:3000';
-const API = process.env.API_BASE_URL || 'http://localhost:8787';
 const EMAIL = 'ghost@surge.test';
 const PASSWORD = 'local-demo-only';
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
@@ -93,28 +93,22 @@ async function signUp(browser) {
   await page.getByRole('button', { name: 'Create Character' }).click();
   await page.getByPlaceholder('Your registered identity').fill('Marcus Chen');
   await page.getByPlaceholder('What they call you on the street').fill('Ghost');
+  await page.getByPlaceholder('your_handle').fill('gh ost');
+  await page.getByLabel('Sex').selectOption('MALE');
+  await page.getByLabel('Age').fill('27');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await shot(page, 'app-character-create-1-identity-error', 'Use 3 to 20 letters');
   await page.getByPlaceholder('your_handle').fill('ghost');
-  await page.locator('select').selectOption('MALE');
   await shot(page, 'app-character-create-1-identity', 'Who are you in the eyes');
   await page.getByRole('button', { name: 'Next' }).click();
-  for (const i of [1, 1, 7, 7]) await page.getByRole('button', { name: '+', exact: true }).nth(i).click();
+  await page.getByRole('button', { name: /^Runner/ }).click();
   await shot(page, 'app-character-create-2-attributes', 'Points Remaining');
   await page.getByRole('button', { name: 'Next' }).click();
   await shot(page, 'app-character-create-3-confirm', 'Review your character');
+  await page.getByRole('button', { name: 'Create Character' }).click();
+  await shot(page, 'app-dashboard-new-courier', 'Hollows Clinic');
 
-  // The wizard's attribute codes (STR, VIT, CHA, WIL) and 44-point total do not
-  // match the API (PWR, END, WIS, EMP and 40), so submitting it is rejected.
-  // Create the character through the API until the two agree.
-  const token = await page.evaluate(() => localStorage.getItem('surge_access_token'));
-  const res = await fetch(`${API}/api/characters`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
-      legalName: 'Marcus Chen', streetName: 'Ghost', handle: 'ghost', sex: 'MALE', age: 27,
-      attributes: { PWR: 4, AGI: 6, END: 5, VEL: 7, INT: 5, WIS: 4, EMP: 4, PRC: 5 },
-    }),
-  });
-  if (!res.ok) throw new Error(`Character creation failed: ${await res.text()}`);
+  await firstDelivery(page);
   d1('--file', path.join('scripts', 'screenshot-fixtures.sql'));
 
   await page.goto(`${UI}/select-character`);
@@ -122,11 +116,39 @@ async function signUp(browser) {
   await page.context().close();
 }
 
+/** Accept a mission, do every step, and get paid. */
+async function firstDelivery(page) {
+  await page.getByRole('link', { name: /missions/i }).first().click();
+  await page
+    .locator('div', { has: page.getByRole('heading', { name: 'Medical Run to Hollows Clinic' }) })
+    .filter({ has: page.getByRole('button', { name: 'Accept' }) })
+    .last()
+    .getByRole('button', { name: 'Accept' })
+    .click();
+  await page.getByText('Mission Active').waitFor();
+  await page.getByRole('button', { name: 'Do it' }).click();
+  await page.getByRole('button', { name: 'Attempt' }).waitFor();
+  await shot(page, 'app-mission-active', /% chance/);
+
+  // A failed check can be tried again, so keep going until every step is done
+  const collect = page.getByRole('button', { name: 'Collect Payment' });
+  const next = page.getByRole('button', { name: /^(Do it|Go|Attempt)$/ });
+  for (let i = 0; i < 30 && !(await collect.isVisible()); i++) {
+    await next.or(collect).first().waitFor();
+    if (await collect.isVisible()) break;
+    await Promise.all([page.waitForResponse(/\/action$/), next.click()]);
+    await page.waitForTimeout(100);
+  }
+  await shot(page, 'app-mission-ready', 'Collect Payment');
+  await collect.click();
+  await shot(page, 'app-mission-paid', 'Delivered');
+}
+
 async function desktop(browser) {
   const page = await login(browser, DESKTOP);
   const tab = (name) => page.locator('main, #app').getByRole('button', { name }).first().click();
 
-  await shot(page, 'app-dashboard', 'Medical Run to Hollows Clinic');
+  await shot(page, 'app-dashboard', 'Contested Block Courier');
   await page.goto(`${UI}/missions`);
   await shot(page, 'app-missions', 'Medical Run to Hollows Clinic');
   await page.goto(`${UI}/character`);
@@ -153,7 +175,7 @@ async function desktop(browser) {
 
 async function mobile(browser) {
   const page = await login(browser, MOBILE);
-  await shot(page, 'mobile-dashboard', 'Medical Run to Hollows Clinic');
+  await shot(page, 'mobile-dashboard', 'Contested Block Courier');
   await page.goto(`${UI}/missions`);
   await shot(page, 'mobile-missions', 'Medical Run to Hollows Clinic');
   await page.goto(`${UI}/character`);

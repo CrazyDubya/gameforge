@@ -82,6 +82,7 @@ describe('Mission Lifecycle Integration', () => {
       current_fuel: 15,
       current_hull_points: 50,
       is_damaged: 0,
+      top_speed_kmh: 120, // the mock cannot follow the join to vehicle_definitions
       acquired_at: new Date().toISOString(),
     }]);
 
@@ -116,7 +117,7 @@ describe('Mission Lifecycle Integration', () => {
     ]);
 
     // Seed mission instances (empty initially)
-    env.DB._seed('mission_instances', []);
+    env.DB._seed('character_missions', []);
 
     // Seed locations
     env.DB._seed('locations', [
@@ -259,9 +260,9 @@ describe('Mission Lifecycle Integration', () => {
 
     it('should return active mission details', async () => {
       // Seed an active mission
-      env.DB._seed('mission_instances', [{
+      env.DB._seed('character_missions', [{
         id: 'active-instance',
-        mission_id: 'mission-1',
+        mission_definition_id: 'mission-1',
         character_id: testCharacterId,
         status: 'IN_PROGRESS',
         current_checkpoint: 0,
@@ -286,9 +287,9 @@ describe('Mission Lifecycle Integration', () => {
   describe('POST /api/missions/:instanceId/action', () => {
     beforeEach(() => {
       // Seed an active mission
-      env.DB._seed('mission_instances', [{
+      env.DB._seed('character_missions', [{
         id: 'active-instance',
-        mission_id: 'mission-1',
+        mission_definition_id: 'mission-1',
         character_id: testCharacterId,
         status: 'IN_PROGRESS',
         current_checkpoint: 0,
@@ -382,9 +383,9 @@ describe('Mission Lifecycle Integration', () => {
   describe('POST /api/missions/:instanceId/complete', () => {
     beforeEach(() => {
       // Seed a mission ready to complete (status must be IN_PROGRESS)
-      env.DB._seed('mission_instances', [{
+      env.DB._seed('character_missions', [{
         id: 'ready-instance',
-        mission_id: 'mission-1',
+        mission_definition_id: 'mission-1',
         character_id: testCharacterId,
         status: 'IN_PROGRESS',
         current_checkpoint: 5,
@@ -433,9 +434,9 @@ describe('Mission Lifecycle Integration', () => {
     });
 
     it('should reject completing in-progress mission', async () => {
-      env.DB._seed('mission_instances', [{
+      env.DB._seed('character_missions', [{
         id: 'in-progress-instance',
-        mission_id: 'mission-1',
+        mission_definition_id: 'mission-1',
         character_id: testCharacterId,
         status: 'IN_PROGRESS',
         created_at: new Date().toISOString(),
@@ -453,9 +454,9 @@ describe('Mission Lifecycle Integration', () => {
 
   describe('POST /api/missions/:instanceId/abandon', () => {
     beforeEach(() => {
-      env.DB._seed('mission_instances', [{
+      env.DB._seed('character_missions', [{
         id: 'active-instance',
-        mission_id: 'mission-1',
+        mission_definition_id: 'mission-1',
         character_id: testCharacterId,
         status: 'IN_PROGRESS',
         created_at: new Date().toISOString(),
@@ -478,9 +479,9 @@ describe('Mission Lifecycle Integration', () => {
     });
 
     it('should reject abandoning another users mission', async () => {
-      env.DB._seed('mission_instances', [{
+      env.DB._seed('character_missions', [{
         id: 'other-instance',
-        mission_id: 'mission-1',
+        mission_definition_id: 'mission-1',
         character_id: 'other-char',
         status: 'IN_PROGRESS',
         created_at: new Date().toISOString(),

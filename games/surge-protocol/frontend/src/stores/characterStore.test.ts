@@ -63,7 +63,7 @@ const mockAttributes: CharacterAttribute[] = [
   { code: 'END', name: 'Endurance', value: 4 },
   { code: 'VEL', name: 'Velocity', value: 6 },
   { code: 'INT', name: 'Intelligence', value: 8 },
-  { code: 'WIS', name: 'Wisdom', value: 5 },
+  { code: 'RSN', name: 'Reason', value: 5 },
   { code: 'EMP', name: 'Empathy', value: 3 },
   { code: 'PRC', name: 'Perception', value: 6 },
 ];
@@ -274,7 +274,7 @@ describe('Character Store', () => {
       expect(attrs.END).toBe(4);
       expect(attrs.VEL).toBe(6);
       expect(attrs.INT).toBe(8);
-      expect(attrs.WIS).toBe(5);
+      expect(attrs.RSN).toBe(5);
       expect(attrs.EMP).toBe(3);
       expect(attrs.PRC).toBe(6);
     });

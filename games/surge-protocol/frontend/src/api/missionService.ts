@@ -4,157 +4,107 @@
  * Endpoints:
  * - GET /api/missions/available - List available missions
  * - GET /api/missions/active - Get active mission
- * - GET /api/missions/:id - Get mission details
  * - POST /api/missions/:id/accept - Accept mission
  * - POST /api/missions/:id/action - Take mission action
  * - POST /api/missions/:id/complete - Complete mission
  * - POST /api/missions/:id/abandon - Abandon mission
+ *
+ * The API returns database rows; this file converts them to the store's types.
  */
 
+import type {
+  ActiveMission,
+  MissionCheckpoint,
+  MissionDefinition,
+} from '@/stores/missionStore';
 import { api } from './client';
 
 // =============================================================================
-// TYPES - Missions
+// TYPES - API rows
 // =============================================================================
 
-export type MissionType =
-  | 'STANDARD'
-  | 'EXPRESS'
-  | 'RUSH'
-  | 'HAZMAT'
-  | 'CONTRABAND'
-  | 'FRAGILE'
-  | 'SECURE'
-  | 'COVERT';
-
-export type MissionStatus =
-  | 'PENDING'
-  | 'ACTIVE'
-  | 'IN_PROGRESS'
-  | 'IN_PROGRESS'
-  | 'COMPLETED_SUCCESS'
-  | 'COMPLETED_PARTIAL'
-  | 'FAILED'
-  | 'ABANDONED'
-  | 'EXPIRED';
-
-export type DifficultyLevel = 'TRIVIAL' | 'EASY' | 'MEDIUM' | 'HARD' | 'EXTREME' | 'NIGHTMARE';
-
-export type RiskLevel = 'MINIMAL' | 'LOW' | 'MODERATE' | 'HIGH' | 'EXTREME';
-
-// =============================================================================
-// TYPES - Mission Data
-// =============================================================================
-
-export interface MissionDefinition {
+interface RawDefinition {
   id: string;
   name: string;
-  description?: string;
-  type: MissionType;
-  difficulty: DifficultyLevel;
-  riskLevel: RiskLevel;
-  tierRequired: number;
-  ratingRequired?: number;
-  timeLimit?: number; // minutes
-  baseCredits: number;
-  baseXp: number;
-  baseReputation?: number;
+  description: string | null;
+  mission_type: string;
+  difficulty_rating: number | null;
+  danger_warning: string | null;
+  tier_minimum: number;
+  rating_requirement: number | null;
+  time_limit_minutes: number | null;
+  /** Limit with the character's current vehicle */
+  effective_time_limit?: number;
+  /** Pay after district events; only on the mission list */
+  effective_credits?: number;
+  effective_xp?: number;
+  base_credits: number;
+  base_xp: number;
 }
 
-export interface MissionInstance {
+interface RawInstance {
   id: string;
-  missionId: string;
-  characterId: string;
-  status: MissionStatus;
-  startedAt: string;
-  expiresAt?: string;
-  completedAt?: string;
-  finalOutcome?: string;
+  mission_definition_id: string;
+  character_id: string;
+  started_at: string;
+  deadline: string | null;
+  time_limit_minutes: number | null;
+  cargo_current_condition: number | null;
 }
 
-export interface MissionCheckpoint {
+interface RawCheckpoint {
   id: string;
-  name: string;
-  description: string;
-  sequenceOrder: number;
-  isCompleted: boolean;
-  completedAt?: string;
+  sequence_order: number;
+  checkpoint_type: string;
+  title: string | null;
+  description: string | null;
+  checkpoint_data: Record<string, unknown>;
+  is_optional: number;
+  is_completed: number;
+  success_chance: number | null;
 }
 
-export interface ActiveMission {
-  instance: MissionInstance;
-  definition: MissionDefinition;
+// =============================================================================
+// TYPES - Responses
+// =============================================================================
+
+export type MissionActionType =
+  | 'MOVE'
+  | 'INTERACT'
+  | 'STEALTH'
+  | 'COMBAT'
+  | 'SKILL_CHECK'
+  | 'DIALOGUE'
+  | 'USE_ITEM'
+  | 'WAIT';
+
+export interface MissionActionRequest {
+  actionType: MissionActionType;
+  targetId?: string;
+  parameters?: Record<string, unknown>;
+}
+
+export interface MissionActionResult {
+  success: boolean;
+  outcome: string;
+  details?: Record<string, unknown>;
+}
+
+export interface MissionActionResponse {
+  result: MissionActionResult;
   checkpoints: MissionCheckpoint[];
-  progress: number;
-  timeRemaining?: number;
+  cargoCondition: number;
 }
 
 export interface MissionRewards {
   credits: number;
   xp: number;
   ratingChange: number;
-  items?: Array<{
-    itemId: string;
-    name: string;
-    quantity: number;
-  }>;
-}
-
-// =============================================================================
-// TYPES - Request/Response
-// =============================================================================
-
-export interface AvailableMissionsResponse {
-  missions: MissionDefinition[];
-  canAcceptNew: boolean;
-  currentTier: number;
-}
-
-export interface ActiveMissionResponse {
-  mission: ActiveMission | null;
-}
-
-export interface MissionDetailsResponse {
-  mission: MissionDefinition;
-  requirements: Array<{
-    type: string;
-    value: number;
-    met: boolean;
-  }>;
-  rewards: MissionRewards;
-  isAccessible: boolean;
-}
-
-export interface AcceptMissionResponse {
-  instance: MissionInstance;
-  mission: MissionDefinition;
-  message: string;
-}
-
-export type MissionActionType =
-  | 'MOVE'
-  | 'INTERACT'
-  | 'COMBAT'
-  | 'STEALTH'
-  | 'HACK'
-  | 'NEGOTIATE'
-  | 'DELIVER';
-
-export interface MissionActionRequest {
-  actionType: MissionActionType;
-  parameters?: Record<string, unknown>;
-}
-
-export interface MissionActionResponse {
-  result: {
-    success: boolean;
-    outcome: string;
-    description?: string;
-    details?: Record<string, any>;
-  };
-  remainingObjectives: number;
-  checkpointUpdates?: MissionCheckpoint[];
-  stateChanges?: Record<string, unknown>;
+  timeBonus: boolean;
+  perfect: boolean;
+  cargoCondition: number;
+  tierUp: boolean;
+  newTier: number;
 }
 
 export interface CompleteMissionRequest {
@@ -165,11 +115,7 @@ export interface CompleteMissionRequest {
 export interface CompleteMissionResponse {
   outcome: string;
   rewards: MissionRewards;
-  tierProgress?: {
-    current: number;
-    xpToNext: number;
-    xpEarned: number;
-  };
+  message: string;
 }
 
 export interface AbandonMissionResponse {
@@ -178,84 +124,132 @@ export interface AbandonMissionResponse {
 }
 
 // =============================================================================
+// CONVERSION
+// =============================================================================
+
+function toDifficulty(rating: number | null): string {
+  const value = rating ?? 5;
+  if (value <= 3) return 'easy';
+  if (value <= 6) return 'medium';
+  if (value <= 8) return 'hard';
+  return 'extreme';
+}
+
+function toDefinition(raw: RawDefinition): MissionDefinition {
+  return {
+    id: raw.id,
+    title: raw.name,
+    description: raw.description ?? '',
+    missionType: raw.mission_type,
+    difficulty: toDifficulty(raw.difficulty_rating),
+    riskLevel: raw.danger_warning ?? 'LOW',
+    tierRequired: raw.tier_minimum,
+    ratingRequired: raw.rating_requirement ?? 0,
+    timeLimit: raw.effective_time_limit ?? raw.time_limit_minutes ?? undefined,
+    baseCredits: raw.effective_credits ?? raw.base_credits,
+    baseXp: raw.effective_xp ?? raw.base_xp,
+    baseReputation: 0,
+  };
+}
+
+function toCheckpoint(raw: RawCheckpoint): MissionCheckpoint {
+  return {
+    id: raw.id,
+    name: raw.title ?? raw.checkpoint_type,
+    description: raw.description ?? '',
+    sequenceOrder: raw.sequence_order,
+    isCompleted: raw.is_completed === 1,
+    isOptional: raw.is_optional === 1,
+    type: raw.checkpoint_type,
+    data: raw.checkpoint_data,
+    successChance: raw.success_chance ?? undefined,
+  };
+}
+
+function toActive(
+  instance: RawInstance,
+  definition: RawDefinition,
+  checkpoints: RawCheckpoint[]
+): ActiveMission {
+  return {
+    instance: {
+      id: instance.id,
+      missionId: instance.mission_definition_id,
+      characterId: instance.character_id,
+      status: 'ACTIVE',
+      startedAt: instance.started_at,
+      expiresAt: instance.deadline ?? undefined,
+    },
+    definition: {
+      ...toDefinition(definition),
+      timeLimit: instance.time_limit_minutes ?? definition.time_limit_minutes ?? undefined,
+    },
+    checkpoints: checkpoints.map(toCheckpoint),
+    progress: 0,
+    cargoCondition: instance.cargo_current_condition ?? 100,
+  };
+}
+
+// =============================================================================
 // SERVICE
 // =============================================================================
 
 export const missionService = {
-  /**
-   * Get available missions for character's current tier
-   */
-  async getAvailable(): Promise<AvailableMissionsResponse> {
-    return api.get('/missions/available');
+  /** Missions the character's tier can take */
+  async getAvailable(): Promise<{ missions: MissionDefinition[] }> {
+    const raw = await api.get<{ missions: RawDefinition[] }>('/missions/available');
+    return { missions: raw.missions.map(toDefinition) };
   },
 
-  /**
-   * Get currently active mission (if any)
-   */
-  async getActive(): Promise<ActiveMissionResponse> {
-    return api.get('/missions/active');
+  /** The mission in progress. `expired` means one just ran out of time. */
+  async getActive(): Promise<{ mission: ActiveMission | null; expired: boolean }> {
+    const { mission, expired } = await api.get<{
+      mission: {
+        instance: RawInstance;
+        definition: RawDefinition;
+        checkpoints: RawCheckpoint[];
+      } | null;
+      expired: boolean;
+    }>('/missions/active');
+    return {
+      mission: mission && toActive(mission.instance, mission.definition, mission.checkpoints),
+      expired,
+    };
   },
 
-  /**
-   * Get detailed mission information
-   */
-  async getDetails(missionId: string): Promise<MissionDetailsResponse> {
-    return api.get(`/missions/${missionId}`);
+  async accept(missionId: string): Promise<{ mission: ActiveMission; message: string }> {
+    const raw = await api.post<{
+      instance: RawInstance;
+      mission: RawDefinition;
+      checkpoints: RawCheckpoint[];
+      message: string;
+    }>(`/missions/${missionId}/accept`);
+    return {
+      mission: toActive(raw.instance, raw.mission, raw.checkpoints),
+      message: raw.message,
+    };
   },
 
-  /**
-   * Accept a mission
-   */
-  async accept(missionId: string): Promise<AcceptMissionResponse> {
-    return api.post(`/missions/${missionId}/accept`);
+  async action(instanceId: string, data: MissionActionRequest): Promise<MissionActionResponse> {
+    const raw = await api.post<{
+      result: MissionActionResult;
+      checkpoints: RawCheckpoint[];
+      cargoCondition: number;
+    }>(`/missions/${instanceId}/action`, data);
+    return { ...raw, checkpoints: raw.checkpoints.map(toCheckpoint) };
   },
 
-  /**
-   * Take an action during an active mission
-   */
-  async action(
-    missionId: string,
-    data: MissionActionRequest
-  ): Promise<MissionActionResponse> {
-    return api.post(`/missions/${missionId}/action`, data);
-  },
-
-  /**
-   * Complete a mission
-   */
   async complete(
-    missionId: string,
+    instanceId: string,
     data: CompleteMissionRequest
   ): Promise<CompleteMissionResponse> {
-    return api.post(`/missions/${missionId}/complete`, data);
+    return api.post(`/missions/${instanceId}/complete`, data);
   },
 
-  /**
-   * Abandon an active mission (incurs rating penalty)
-   */
-  async abandon(missionId: string): Promise<AbandonMissionResponse> {
-    return api.post(`/missions/${missionId}/abandon`);
-  },
-
-  /**
-   * Get mission history for character
-   */
-  async getHistory(options?: {
-    limit?: number;
-    offset?: number;
-    status?: MissionStatus;
-  }): Promise<{
-    missions: MissionInstance[];
-    pagination: { limit: number; offset: number; total: number };
-  }> {
-    const params: Record<string, string> = {};
-    if (options?.limit) params.limit = String(options.limit);
-    if (options?.offset) params.offset = String(options.offset);
-    if (options?.status) params.status = options.status;
-
-    return api.get('/missions/history', { params });
+  /** Abandon an active mission (costs rating) */
+  async abandon(instanceId: string): Promise<AbandonMissionResponse> {
+    return api.post(`/missions/${instanceId}/abandon`);
   },
 };
 
 export default missionService;
-
