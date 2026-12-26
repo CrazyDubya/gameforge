@@ -2,8 +2,6 @@
  * A new player from sign-up to their first pay, on the real schema.
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../../src/index';
 import { createMockEnv, createTestRequest } from '../helpers/mock-env';
@@ -194,18 +192,4 @@ describe('missions', () => {
     expect(results.map((r) => r.status).sort()).toEqual([201, 400]);
     expect(row('SELECT COUNT(*) n FROM character_missions').n).toBe(1);
   });
-});
-
-it('apply_all.sql builds the same tables as the numbered migrations', () => {
-  const combined = new (Object.getPrototypeOf(db.raw).constructor)(':memory:');
-  combined.exec(readFileSync(join(__dirname, '../../migrations/apply_all.sql'), 'utf8'));
-  const columns = (raw: any) =>
-    raw
-      .prepare(
-        `SELECT m.name || '.' || c.name || ' ' || c.type AS col FROM sqlite_master m, pragma_table_info(m.name) c
-         WHERE m.type = 'table' ORDER BY col`
-      )
-      .all()
-      .map((r: any) => r.col);
-  expect(columns(combined)).toEqual(columns(db.raw));
 });

@@ -78,7 +78,7 @@ src/
 ├── utils/             # Utilities & helpers
 └── index.ts           # Main entry point
 
-migrations/            # D1 database migrations (270 tables, 10 files)
+migrations/            # D1 database: schema and seed data in one file
 scripts/              # Development scripts
 tests/                # Unit & integration tests
 documentation/       # Design docs and architecture
@@ -124,7 +124,7 @@ wrangler dev --local --persist
 wrangler d1 create surge-protocol-db
 
 # Run migrations
-wrangler d1 execute surge-protocol-db --local --file=migrations/apply_all.sql
+wrangler d1 execute surge-protocol-db --local --file=migrations/0001_initial.sql
 
 # Seed development data
 curl -X POST http://localhost:8787/internal/admin/seed
@@ -250,7 +250,7 @@ wrangler deploy --env staging
 
 ## Database Schema
 
-The project uses 270 tables across 10 D1 migrations covering:
+The whole database (145 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
 
 - **Character System**: Progression, attributes, rating mechanics
 - **Augmentation**: Cybernetics, humanity tracking

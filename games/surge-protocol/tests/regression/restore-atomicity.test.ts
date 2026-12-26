@@ -11,7 +11,7 @@ const root=resolve(fileURLToPath(new URL('../..',import.meta.url)));
 const source=process.env.SAVE_SOURCE_ROOT ?? root;
 const {SaveDataLoader}=await import(pathToFileURL(resolve(source,'src/game/saves/loader.ts')).href);
 const {SaveDataSerializer}=await import(pathToFileURL(resolve(source,'src/game/saves/serializer.ts')).href);
-const schema=readFileSync(process.env.SAVE_SCHEMA ?? resolve(root,'migrations/apply_all.sql'),'utf8');
+const schema=readFileSync(process.env.SAVE_SCHEMA ?? resolve(root,'migrations/0001_initial.sql'),'utf8');
 
 function setup(){
  const db=new DatabaseSync(':memory:');db.exec(schema);
