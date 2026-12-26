@@ -1,0 +1,80 @@
+/**
+ * The mission in progress, wired to the stores. After a delivery it shows the
+ * payout, and otherwise says there is no mission.
+ */
+
+import { Badge, Button, Card } from '@components/ui';
+import { useMissionData } from '@/hooks';
+import { activeMission, lastPayout, lastStepResult } from '@/stores/missionStore';
+import { toActiveMission } from '@/utils/missions';
+import { ActiveMissionTracker } from '../ActiveMissionTracker';
+import styles from './CurrentMission.module.css';
+
+export function CurrentMission() {
+  const { isBusy, attemptStep, completeMission, abandonMission, loadActive } = useMissionData();
+  const active = activeMission.value;
+  const payout = lastPayout.value;
+
+  if (active) {
+    return (
+      <ActiveMissionTracker
+        mission={toActiveMission(active)}
+        steps={active.checkpoints}
+        cargoCondition={active.cargoCondition}
+        lastResult={lastStepResult.value}
+        busy={isBusy}
+        onStep={attemptStep}
+        onComplete={completeMission}
+        onAbandon={abandonMission}
+        onExpire={loadActive}
+      />
+    );
+  }
+
+  if (payout) {
+    return (
+      <Card variant="terminal" padding="md">
+        <div class={styles.panel} role="status">
+          <div class={styles.badges}>
+            <Badge variant="success" size="sm">Delivered</Badge>
+            {payout.perfect && <Badge variant="algorithm" size="sm">Perfect condition</Badge>}
+            {payout.timeBonus && <Badge variant="default" size="sm">Early bonus</Badge>}
+          </div>
+          <h3 class={styles.title}>{payout.title}</h3>
+          <dl class={styles.figures}>
+            <div>
+              <dt>Paid</dt>
+              <dd>¥{payout.credits.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt>XP</dt>
+              <dd>+{payout.xp}</dd>
+            </div>
+            <div>
+              <dt>Rating</dt>
+              <dd>+{payout.ratingChange.toFixed(2)}</dd>
+            </div>
+          </dl>
+          {!payout.perfect && (
+            <p class={styles.text}>The cargo arrived at {payout.cargoCondition}% condition.</p>
+          )}
+          {payout.tierUp && (
+            <p class={styles.tierUp}>You reached Tier {payout.newTier}. New missions are open.</p>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => (lastPayout.value = null)}>
+            Continue
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card variant="outlined" padding="md">
+      <div class={styles.panel}>
+        <h3 class={styles.title}>No Active Mission</h3>
+        <p class={styles.text}>Accept a mission to get started.</p>
+      </div>
+    </Card>
+  );
+}

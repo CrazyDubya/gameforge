@@ -123,6 +123,7 @@ authRoutes.post('/register', zValidator('json', registerSchema), async (c) => {
     success: true,
     data: {
       userId,
+      user: { id: userId, email: email.toLowerCase(), displayName: displayName ?? null, createdAt: now },
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresIn: tokens.expiresIn,
@@ -139,9 +140,16 @@ authRoutes.post('/login', zValidator('json', loginSchema), async (c) => {
 
   // Find user
   const user = await c.env.DB
-    .prepare('SELECT id, password_hash, is_active FROM users WHERE email = ?')
+    .prepare('SELECT id, email, display_name, created_at, password_hash, is_active FROM users WHERE email = ?')
     .bind(email.toLowerCase())
-    .first<{ id: string; password_hash: string; is_active: number }>();
+    .first<{
+      id: string;
+      email: string;
+      display_name: string | null;
+      created_at: string;
+      password_hash: string;
+      is_active: number;
+    }>();
 
   if (!user) {
     return c.json({
@@ -201,6 +209,12 @@ authRoutes.post('/login', zValidator('json', loginSchema), async (c) => {
     success: true,
     data: {
       userId: user.id,
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.display_name,
+        createdAt: user.created_at,
+      },
       characterId: character?.id,
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,

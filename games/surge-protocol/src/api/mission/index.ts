@@ -28,8 +28,18 @@ import {
   getCharacterCombatData,
   generateProceduralEnemy,
   getSkillCheckData,
+  getEffectiveAttribute,
+  addCharacterXP,
 } from '../../db';
+import type { CharacterMission, MissionDefinition } from '../../db/types';
 import { updateQuestProgress, startQuestFromTrigger } from '../quests';
+import {
+  completeCheckpoint,
+  describeCheckpoints,
+  findReachableCheckpoint,
+  getCheckpoints,
+  parseCheckpointData,
+} from './checkpoints';
 import type { Combatant } from '../../game/mechanics/combat';
 import {
   type DistrictEvent,
@@ -188,6 +198,157 @@ const missionCompleteSchema = z.object({
 });
 
 // =============================================================================
+// RUN HELPERS
+// =============================================================================
+
+const DEFAULT_TIME_LIMIT_MINUTES = 60;
+
+/** Cargo condition lost when a skill check goes wrong. */
+const CARGO_DAMAGE_PER_FAILURE = 10;
+
+/** carrier_rating runs from 0 to 5 (see tier_definitions). */
+const MAX_RATING = 5;
+
+const DEFAULT_RATING_REWARD = 0.01;
+const DEFAULT_RATING_PENALTY = 0.05;
+
+/** Minutes allowed for a mission, given the vehicle the courier is using. */
+function getEffectiveTimeLimit(
+  mission: { time_limit_minutes: number | null },
+  vehicle: ActiveVehicleInfo | null
+): number {
+  const base = mission.time_limit_minutes ?? DEFAULT_TIME_LIMIT_MINUTES;
+  return vehicle ? Math.round(base * calculateVehicleTimeBonus(vehicle.top_speed_kmh)) : base;
+}
+
+function isOverdue(run: CharacterMission): boolean {
+  if (!run.started_at || !run.time_limit_minutes) return false;
+  return Date.now() - new Date(run.started_at).getTime() > run.time_limit_minutes * 60_000;
+}
+
+/** The character's run with this ID, if it is still in progress. */
+async function getRun(
+  db: D1Database,
+  instanceId: string,
+  characterId: string
+): Promise<CharacterMission | null> {
+  return db
+    .prepare(
+      `SELECT * FROM character_missions
+       WHERE id = ? AND character_id = ? AND status = 'IN_PROGRESS'`
+    )
+    .bind(instanceId, characterId)
+    .first<CharacterMission>();
+}
+
+/**
+ * Close a run that did not succeed and apply the rating penalty.
+ * Does nothing if the run was already closed, so a penalty is never charged twice.
+ */
+async function closeFailedRun(
+  db: D1Database,
+  run: CharacterMission,
+  status: 'FAILED' | 'ABANDONED' | 'EXPIRED'
+): Promise<number> {
+  const mission = await getMission(db, run.mission_definition_id);
+  const ratingChange = -(mission?.failure_rating_penalty ?? DEFAULT_RATING_PENALTY);
+
+  const closed = await db
+    .prepare(
+      `UPDATE character_missions
+       SET status = ?, completed_at = ?, rating_change = ?
+       WHERE id = ? AND status = 'IN_PROGRESS'`
+    )
+    .bind(status, new Date().toISOString(), ratingChange, run.id)
+    .run();
+  if (closed.meta.changes === 0) return 0;
+
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE characters
+         SET carrier_rating = MAX(0, carrier_rating + ?),
+             rating_visible = MAX(0, carrier_rating + ?),
+             failed_deliveries = failed_deliveries + 1,
+             updated_at = datetime('now')
+         WHERE id = ?`
+      )
+      .bind(ratingChange, ratingChange, run.character_id),
+    db
+      .prepare(
+        `UPDATE rating_components
+         SET missions_abandoned = missions_abandoned + ?, consecutive_completions = 0
+         WHERE character_id = ?`
+      )
+      .bind(status === 'ABANDONED' ? 1 : 0, run.character_id),
+    logEvent(db, run.id, `MISSION_${status}`, { ratingChange }),
+  ]);
+  return ratingChange;
+}
+
+/** The active run, after closing it if its time has run out. */
+async function getCurrentRun(
+  db: D1Database,
+  characterId: string
+): Promise<{ run: CharacterMission | null; expired: boolean }> {
+  const run = await getActiveMission(db, characterId);
+  if (run && isOverdue(run)) {
+    await closeFailedRun(db, run, 'EXPIRED');
+    return { run: null, expired: true };
+  }
+  return { run, expired: false };
+}
+
+function logEvent(
+  db: D1Database,
+  instanceId: string,
+  eventType: string,
+  data: Record<string, unknown>
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO mission_log (id, mission_instance_id, event_type, event_data, created_at)
+       VALUES (?, ?, ?, ?, datetime('now'))`
+    )
+    .bind(nanoid(), instanceId, eventType, JSON.stringify(data));
+}
+
+/** Skill and reputation requirements of a mission, checked against a character. */
+async function checkRequirements(
+  db: D1Database,
+  characterId: string,
+  mission: MissionDefinition
+): Promise<Array<{ type: 'SKILL' | 'FACTION_REP'; target: string; value: number; met: boolean }>> {
+  const skills = Object.entries(
+    JSON.parse(mission.required_skills ?? '{}') as Record<string, number>
+  ).map(async ([code, value]) => {
+    const skill = await db
+      .prepare(
+        `SELECT cs.current_level FROM character_skills cs
+         JOIN skill_definitions sd ON cs.skill_id = sd.id
+         WHERE cs.character_id = ? AND sd.code = ?`
+      )
+      .bind(characterId, code)
+      .first<{ current_level: number }>();
+    return { type: 'SKILL' as const, target: code, value, met: (skill?.current_level ?? 0) >= value };
+  });
+
+  const reputation = Object.entries(
+    JSON.parse(mission.required_reputation ?? '{}') as Record<string, number>
+  ).map(async ([factionId, value]) => {
+    const rep = await db
+      .prepare(
+        'SELECT current_value FROM character_reputations WHERE character_id = ? AND faction_id = ?'
+      )
+      .bind(characterId, factionId)
+      .first<{ current_value: number }>();
+    return { type: 'FACTION_REP' as const, target: factionId, value, met: (rep?.current_value ?? 0) >= value };
+  });
+
+  return Promise.all([...skills, ...reputation]);
+}
+
+// =============================================================================
 // ROUTES
 // =============================================================================
 
@@ -232,6 +393,8 @@ missionRoutes.get('/available', async (c) => {
   const activeEvents = await getActiveDistrictEvents(c.env.CACHE, districtId);
   const modifiers = getEffectiveModifiers(activeEvents);
 
+  const vehicle = await getActiveVehicle(c.env.DB, characterId);
+
   // Apply event modifiers to missions
   const missions = baseMissions.map(mission => {
     const rewardMod = modifiers.get('MISSION_REWARD') || 1.0;
@@ -245,6 +408,7 @@ missionRoutes.get('/available', async (c) => {
       // Show danger level modification
       danger_modifier: dangerMod,
       danger_warning: dangerMod > 1.3 ? 'HIGH' : dangerMod > 1.0 ? 'ELEVATED' : null,
+      effective_time_limit: getEffectiveTimeLimit(mission, vehicle),
       // Original values for reference
       base_credits: mission.base_credits,
       base_xp: mission.base_xp,
@@ -252,7 +416,7 @@ missionRoutes.get('/available', async (c) => {
   });
 
   // Get active mission to check if player can accept new ones
-  const activeMission = await getActiveMission(c.env.DB, characterId);
+  const { run: activeMission } = await getCurrentRun(c.env.DB, characterId);
 
   // Format active events for response
   const eventWarnings = activeEvents.map(e => ({
@@ -289,36 +453,25 @@ missionRoutes.get('/available', async (c) => {
 missionRoutes.get('/active', async (c) => {
   const characterId = c.get('characterId')!;
 
-  const activeMission = await getActiveMission(c.env.DB, characterId);
+  const { run, expired } = await getCurrentRun(c.env.DB, characterId);
 
-  if (!activeMission) {
+  if (!run) {
     return c.json({
       success: true,
-      data: { mission: null },
+      data: { mission: null, expired },
     });
   }
 
-  // Get mission definition details
-  const missionDef = await getMission(c.env.DB, activeMission.mission_id);
-
-  // Get mission progress/state
-  const checkpoints = await c.env.DB
-    .prepare(
-      `SELECT * FROM mission_checkpoints
-       WHERE mission_instance_id = ?
-       ORDER BY sequence_order ASC`
-    )
-    .bind(activeMission.id)
-    .all();
+  const [definition, checkpoints] = await Promise.all([
+    getMission(c.env.DB, run.mission_definition_id),
+    describeCheckpoints(c.env.DB, run.id, characterId),
+  ]);
 
   return c.json({
     success: true,
     data: {
-      mission: {
-        instance: activeMission,
-        definition: missionDef,
-        checkpoints: checkpoints.results,
-      },
+      mission: { instance: run, definition, checkpoints },
+      expired: false,
     },
   });
 });
@@ -349,19 +502,9 @@ missionRoutes.get('/:id', async (c) => {
 
   const isAccessible = character &&
     mission.tier_minimum <= character.current_tier &&
-    mission.tier_maximum >= character.current_tier;
+    (mission.tier_maximum ?? Infinity) >= character.current_tier;
 
-  // Get mission requirements
-  const requirements = await c.env.DB
-    .prepare('SELECT * FROM mission_requirements WHERE mission_id = ?')
-    .bind(missionId)
-    .all();
-
-  // Get potential rewards
-  const rewards = await c.env.DB
-    .prepare('SELECT * FROM mission_rewards WHERE mission_id = ?')
-    .bind(missionId)
-    .all();
+  const requirements = await checkRequirements(c.env.DB, characterId, mission);
 
   // Get district events and calculate modifiers
   const districtId = character?.current_location_id || 'downtown';
@@ -399,8 +542,12 @@ missionRoutes.get('/:id', async (c) => {
           ? Math.round(mission.time_limit_minutes / timeMod)
           : null,
       },
-      requirements: requirements.results,
-      rewards: rewards.results,
+      requirements,
+      rewards: {
+        credits: mission.base_credits,
+        xp: mission.base_xp,
+        ratingChange: mission.rating_reward,
+      },
       isAccessible,
       districtConditions: {
         districtId,
@@ -425,16 +572,14 @@ missionRoutes.post('/:id/accept', async (c) => {
   const characterId = c.get('characterId')!;
 
   // Check if player already has an active mission
-  const existingActive = await getActiveMission(c.env.DB, characterId);
-  if (existingActive) {
-    return c.json({
-      success: false,
-      errors: [{
-        code: 'MISSION_ACTIVE',
-        message: 'Complete or abandon current mission first',
-      }],
-    }, 400);
-  }
+  const missionActive = () => c.json({
+    success: false,
+    errors: [{
+      code: 'MISSION_ACTIVE',
+      message: 'Complete or abandon current mission first',
+    }],
+  }, 400);
+  if ((await getCurrentRun(c.env.DB, characterId)).run) return missionActive();
 
   // Get mission definition
   const mission = await getMission(c.env.DB, missionId);
@@ -468,7 +613,7 @@ missionRoutes.post('/:id/accept', async (c) => {
     }, 403);
   }
 
-  if (character.current_tier > mission.tier_maximum) {
+  if (character.current_tier > (mission.tier_maximum ?? Infinity)) {
     return c.json({
       success: false,
       errors: [{
@@ -504,117 +649,49 @@ missionRoutes.post('/:id/accept', async (c) => {
     }, 422);
   }
 
-  // Calculate effective time limit with vehicle speed bonus
+  const requirements = await checkRequirements(c.env.DB, characterId, mission);
+  const unmet = requirements.find((r) => !r.met);
+  if (unmet) {
+    return c.json({
+      success: false,
+      errors: [
+        unmet.type === 'SKILL'
+          ? { code: 'SKILL_REQUIREMENT', message: `Requires ${unmet.target} level ${unmet.value}` }
+          : { code: 'FACTION_REQUIREMENT', message: 'Insufficient faction reputation' },
+      ],
+    }, 403);
+  }
+
   const vehicleTimeBonus = calculateVehicleTimeBonus(activeVehicle.top_speed_kmh);
-  const effectiveTimeLimit = Math.round((mission.time_limit_minutes ?? 60) * vehicleTimeBonus);
+  const effectiveTimeLimit = getEffectiveTimeLimit(mission, activeVehicle);
 
-  // Check mission requirements (skills, items, reputation, etc.)
-  const requirements = await c.env.DB
-    .prepare('SELECT * FROM mission_requirements WHERE mission_id = ?')
-    .bind(missionId)
-    .all<{
-      requirement_type: string;
-      target_id: string | null;
-      min_value: number;
-    }>();
-
-  for (const req of requirements.results) {
-    if (req.requirement_type === 'SKILL') {
-      const skill = await c.env.DB
-        .prepare(
-          `SELECT cs.current_level FROM character_skills cs
-           JOIN skill_definitions sd ON cs.skill_id = sd.id
-           WHERE cs.character_id = ? AND sd.code = ?`
-        )
-        .bind(characterId, req.target_id)
-        .first<{ current_level: number }>();
-
-      if (!skill || skill.current_level < req.min_value) {
-        return c.json({
-          success: false,
-          errors: [{
-            code: 'SKILL_REQUIREMENT',
-            message: `Requires ${req.target_id} level ${req.min_value}`,
-          }],
-        }, 403);
-      }
-    } else if (req.requirement_type === 'FACTION_REP') {
-      const rep = await c.env.DB
-        .prepare(
-          `SELECT reputation_value FROM character_reputations
-           WHERE character_id = ? AND faction_id = ?`
-        )
-        .bind(characterId, req.target_id)
-        .first<{ reputation_value: number }>();
-
-      if (!rep || rep.reputation_value < req.min_value) {
-        return c.json({
-          success: false,
-          errors: [{
-            code: 'FACTION_REQUIREMENT',
-            message: 'Insufficient faction reputation',
-          }],
-        }, 403);
-      }
+  let instanceId: string;
+  try {
+    instanceId = await createMissionInstance(c.env.DB, {
+      missionId,
+      characterId,
+      timeLimit: effectiveTimeLimit,
+      state: { vehicleId: activeVehicle.id },
+    });
+  } catch (err) {
+    // Two accepts at once: idx_char_missions_one_active lets only one through
+    if (String(err).includes('UNIQUE constraint failed: character_missions.character_id')) {
+      return missionActive();
     }
+    throw err;
   }
 
-  // Create mission instance with vehicle-adjusted time limit
-  const instanceId = await createMissionInstance(c.env.DB, {
-    missionId,
-    characterId,
-    timeLimit: effectiveTimeLimit,
-  });
-
-  // Store vehicle used for this mission (for tracking and rewards)
-  await c.env.DB
-    .prepare(
-      `UPDATE mission_instances
-       SET current_state = json_set(COALESCE(current_state, '{}'), '$.vehicleId', ?)
-       WHERE id = ?`
-    )
-    .bind(activeVehicle.id, instanceId)
-    .run();
-
-  // Initialize mission checkpoints
-  const checkpointDefs = await c.env.DB
-    .prepare(
-      `SELECT * FROM mission_checkpoint_definitions
-       WHERE mission_id = ?
-       ORDER BY sequence_order ASC`
-    )
-    .bind(missionId)
-    .all();
-
-  for (const checkpoint of checkpointDefs.results) {
-    await c.env.DB
-      .prepare(
-        `INSERT INTO mission_checkpoints (id, mission_instance_id, checkpoint_type, sequence_order, is_completed)
-         VALUES (?, ?, ?, ?, 0)`
-      )
-      .bind(nanoid(), instanceId, checkpoint.checkpoint_type, checkpoint.sequence_order)
-      .run();
-  }
-
-  // Log mission start
-  await c.env.DB
-    .prepare(
-      `INSERT INTO mission_log (id, mission_instance_id, event_type, event_data, created_at)
-       VALUES (?, ?, 'MISSION_STARTED', ?, datetime('now'))`
-    )
-    .bind(nanoid(), instanceId, JSON.stringify({ missionId, characterId }))
-    .run();
-
-  const instance = await c.env.DB
-    .prepare('SELECT * FROM mission_instances WHERE id = ?')
-    .bind(instanceId)
-    .first();
+  const [instance, checkpoints] = await Promise.all([
+    getRun(c.env.DB, instanceId, characterId),
+    describeCheckpoints(c.env.DB, instanceId, characterId),
+  ]);
 
   return c.json({
     success: true,
     data: {
       instance,
       mission,
+      checkpoints,
       vehicle: {
         id: activeVehicle.id,
         name: activeVehicle.custom_name || activeVehicle.vehicle_class,
@@ -624,7 +701,7 @@ missionRoutes.post('/:id/accept', async (c) => {
         timeBonus: Math.round((vehicleTimeBonus - 1) * 100), // As percentage
       },
       effectiveTimeLimit,
-      message: `Mission accepted. Your ${activeVehicle.vehicle_class} is ready. Good luck, courier.`,
+      message: `Mission accepted. You have ${effectiveTimeLimit} minutes. Good luck, courier.`,
     },
   }, 201);
 });
@@ -638,14 +715,7 @@ missionRoutes.post('/:id/action', zValidator('json', missionActionSchema), async
   const characterId = c.get('characterId')!;
   const action = c.req.valid('json');
 
-  // Verify mission ownership and status
-  const instance = await c.env.DB
-    .prepare(
-      `SELECT * FROM mission_instances
-       WHERE id = ? AND character_id = ? AND status = 'IN_PROGRESS'`
-    )
-    .bind(instanceId, characterId)
-    .first();
+  const instance = await getRun(c.env.DB, instanceId, characterId);
 
   if (!instance) {
     return c.json({
@@ -657,15 +727,8 @@ missionRoutes.post('/:id/action', zValidator('json', missionActionSchema), async
     }, 404);
   }
 
-  // Check time limit
-  const startTime = new Date(instance.started_at as string).getTime();
-  const timeLimit = (instance.time_limit_minutes as number) * 60 * 1000;
-  if (Date.now() - startTime > timeLimit) {
-    // Auto-fail the mission
-    await c.env.DB
-      .prepare("UPDATE mission_instances SET status = 'FAILED', completed_at = datetime('now') WHERE id = ?")
-      .bind(instanceId)
-      .run();
+  if (isOverdue(instance)) {
+    await closeFailedRun(c.env.DB, instance, 'EXPIRED');
 
     return c.json({
       success: false,
@@ -677,7 +740,7 @@ missionRoutes.post('/:id/action', zValidator('json', missionActionSchema), async
   }
 
   // Get mission definition for tier info
-  const missionDef = await getMission(c.env.DB, instance.mission_id as string);
+  const missionDef = await getMission(c.env.DB, instance.mission_definition_id);
 
   // Process action based on type
   let result: {
@@ -733,30 +796,22 @@ missionRoutes.post('/:id/action', zValidator('json', missionActionSchema), async
       };
   }
 
-  // Log the action
-  await c.env.DB
-    .prepare(
-      `INSERT INTO mission_log (id, mission_instance_id, event_type, event_data, created_at)
-       VALUES (?, ?, 'ACTION', ?, datetime('now'))`
-    )
-    .bind(nanoid(), instanceId, JSON.stringify({ action, result }))
-    .run();
+  await logEvent(c.env.DB, instanceId, 'ACTION', { action, result }).run();
 
-  // Check if mission objectives are complete
-  const remainingCheckpoints = await c.env.DB
-    .prepare(
-      `SELECT COUNT(*) as count FROM mission_checkpoints
-       WHERE mission_instance_id = ? AND is_completed = 0`
-    )
-    .bind(instanceId)
-    .first<{ count: number }>();
+  const [updated, checkpoints] = await Promise.all([
+    getRun(c.env.DB, instanceId, characterId),
+    describeCheckpoints(c.env.DB, instanceId, characterId),
+  ]);
+  const remaining = checkpoints.filter((cp) => !cp.is_completed && !cp.is_optional).length;
 
   return c.json({
     success: true,
     data: {
       result,
-      remainingObjectives: remainingCheckpoints?.count ?? 0,
-      canComplete: remainingCheckpoints?.count === 0,
+      checkpoints,
+      cargoCondition: updated?.cargo_current_condition ?? 100,
+      remainingObjectives: remaining,
+      canComplete: remaining === 0,
     },
   });
 });
@@ -770,27 +825,7 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
   const characterId = c.get('characterId')!;
   const completion = c.req.valid('json');
 
-  // Verify mission ownership and status
-  const instance = await c.env.DB
-    .prepare(
-      `SELECT mi.*, md.base_credits, md.base_xp, md.tier_minimum, md.distance_km
-       FROM mission_instances mi
-       JOIN mission_definitions md ON mi.mission_id = md.id
-       WHERE mi.id = ? AND mi.character_id = ? AND mi.status = 'IN_PROGRESS'`
-    )
-    .bind(instanceId, characterId)
-    .first<{
-      id: string;
-      mission_id: string;
-      status: string;
-      started_at: string;
-      time_limit_minutes: number;
-      base_credits: number;
-      base_xp: number;
-      tier_minimum: number;
-      current_state: string | null;
-      distance_km: number | null;
-    }>();
+  const instance = await getRun(c.env.DB, instanceId, characterId);
 
   if (!instance) {
     return c.json({
@@ -802,52 +837,71 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     }, 404);
   }
 
-  // Check all required checkpoints are complete
-  const incompleteCheckpoints = await c.env.DB
-    .prepare(
-      `SELECT COUNT(*) as count FROM mission_checkpoints
-       WHERE mission_instance_id = ? AND is_completed = 0 AND is_optional = 0`
-    )
-    .bind(instanceId)
-    .first<{ count: number }>();
+  if (isOverdue(instance)) {
+    await closeFailedRun(c.env.DB, instance, 'EXPIRED');
+    return c.json({
+      success: false,
+      errors: [{ code: 'TIME_EXPIRED', message: 'Mission time limit exceeded' }],
+    }, 400);
+  }
 
-  if (incompleteCheckpoints && incompleteCheckpoints.count > 0 && completion.outcome === 'SUCCESS') {
+  const mission = await getMission(c.env.DB, instance.mission_definition_id);
+  if (!mission) {
+    return c.json({
+      success: false,
+      errors: [{ code: 'NOT_FOUND', message: 'Mission not found' }],
+    }, 404);
+  }
+
+  const required = (await getCheckpoints(c.env.DB, instanceId)).filter((cp) => !cp.is_optional);
+  const done = required.filter((cp) => cp.is_completed).length;
+
+  if (done < required.length && completion.outcome === 'SUCCESS') {
     return c.json({
       success: false,
       errors: [{
         code: 'OBJECTIVES_INCOMPLETE',
-        message: `${incompleteCheckpoints.count} required objectives not completed`,
+        message: `${required.length - done} required objectives not completed`,
       }],
     }, 400);
   }
 
-  // Calculate rewards based on outcome
-  // Base rating gain is determined by mission tier (higher tier = higher gain)
-  const baseRatingGain = Math.ceil(instance.tier_minimum * 0.5) + 2;
+  const cargoCondition = instance.cargo_current_condition ?? 100;
+  const ratingReward = mission.rating_reward ?? DEFAULT_RATING_REWARD;
   let creditMultiplier = 1.0;
   let xpMultiplier = 1.0;
-  let ratingChange = baseRatingGain;
+  let ratingChange = ratingReward;
 
   switch (completion.outcome) {
     case 'SUCCESS':
-      creditMultiplier = 1.0;
-      xpMultiplier = 1.0;
       break;
-    case 'PARTIAL':
-      creditMultiplier = 0.5;
-      xpMultiplier = 0.75;
-      ratingChange = Math.floor(ratingChange * 0.5);
+    case 'PARTIAL': {
+      // Paid for the share of the work that was done, at half rate
+      const share = required.length > 0 ? done / required.length : 0;
+      creditMultiplier = 0.5 * share;
+      xpMultiplier = 0.75 * share;
+      ratingChange = 0;
       break;
+    }
     case 'FAILURE':
       creditMultiplier = 0;
-      xpMultiplier = 0.25;
-      ratingChange = -Math.abs(ratingChange);
+      xpMultiplier = 0;
+      ratingChange = -(mission.failure_rating_penalty ?? DEFAULT_RATING_PENALTY);
       break;
   }
 
-  // Calculate time bonus
-  const elapsedMinutes = (Date.now() - new Date(instance.started_at).getTime()) / 60000;
-  const timeBonusMultiplier = elapsedMinutes < instance.time_limit_minutes * 0.75 ? 1.1 : 1.0;
+  // Damaged cargo costs money, down to half the pay
+  const damagePenalty = Math.min(
+    0.5,
+    ((100 - cargoCondition) * (mission.damage_penalty_per_percent ?? 0)) / 100
+  );
+  creditMultiplier *= 1 - damagePenalty;
+
+  // Early delivery bonus
+  const elapsedMinutes = (Date.now() - new Date(instance.started_at ?? instance.accepted_at).getTime()) / 60000;
+  const timeLimit = instance.time_limit_minutes ?? DEFAULT_TIME_LIMIT_MINUTES;
+  const timeBonusMultiplier =
+    completion.outcome === 'SUCCESS' && elapsedMinutes < timeLimit * 0.75 ? 1.1 : 1.0;
 
   // Get character's district and apply event modifiers
   const character = await c.env.DB
@@ -861,119 +915,121 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
   const eventRewardMod = eventModifiers.get('MISSION_REWARD') || 1.0;
 
   // Apply all multipliers: outcome * time bonus * district events
-  const finalCredits = Math.floor(instance.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod);
-  const finalXp = Math.floor(instance.base_xp * xpMultiplier * eventRewardMod);
+  const finalCredits = Math.floor(mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod);
+  const finalXp = Math.floor(mission.base_xp * xpMultiplier * eventRewardMod);
 
-  // Update mission instance
-  await c.env.DB
+  const status = completion.outcome === 'FAILURE' ? 'FAILED' : 'COMPLETED';
+  const succeeded = completion.outcome === 'SUCCESS' ? 1 : 0;
+  const perfect = succeeded && cargoCondition === 100 ? 1 : 0;
+  const distance = mission.distance_km ?? mission.tier_minimum * 5;
+  const vehicleId = (JSON.parse(instance.current_state ?? '{}') as { vehicleId?: string }).vehicleId;
+
+  // Claim the run first: only one request can move it out of IN_PROGRESS, so it
+  // is never paid twice.
+  const claimed = await c.env.DB
     .prepare(
-      `UPDATE mission_instances
-       SET status = ?, completed_at = datetime('now'),
-           credits_earned = ?, xp_earned = ?, rating_change = ?,
-           customer_rating = ?
-       WHERE id = ?`
+      `UPDATE character_missions
+       SET status = ?, completed_at = ?, final_pay = ?, xp_earned = ?, rating_change = ?,
+           customer_rating = ?, distance_traveled_km = ?
+       WHERE id = ? AND status = 'IN_PROGRESS'`
     )
     .bind(
-      completion.outcome === 'FAILURE' ? 'FAILED' : 'COMPLETED',
+      status,
+      new Date().toISOString(),
       finalCredits,
       finalXp,
       ratingChange,
       completion.customerRating ?? null,
+      distance,
       instanceId
     )
     .run();
-
-  // Award rewards to character
-  if (finalCredits > 0) {
-    await c.env.DB
-      .prepare(
-        `UPDATE character_finances
-         SET credits = credits + ?, updated_at = datetime('now')
-         WHERE character_id = ?`
-      )
-      .bind(finalCredits, characterId)
-      .run();
+  if (claimed.meta.changes === 0) {
+    return c.json({
+      success: false,
+      errors: [{ code: 'MISSION_NOT_ACTIVE', message: 'No active mission with this ID' }],
+    }, 404);
   }
 
-  // Update character rating
-  await c.env.DB
-    .prepare(
-      `UPDATE characters
-       SET carrier_rating = MAX(0, carrier_rating + ?),
-           missions_completed = missions_completed + ?,
-           updated_at = datetime('now')
-       WHERE id = ?`
-    )
-    .bind(ratingChange, completion.outcome === 'SUCCESS' ? 1 : 0, characterId)
-    .run();
-
-  // Update vehicle stats if mission was completed
-  // Get vehicle ID from mission state
-  const missionState = instance.current_state ? JSON.parse(instance.current_state as string) : {};
-  const vehicleId = missionState.vehicleId;
-
-  if (vehicleId) {
-    // Get mission distance (default to tier * 5 km if not set)
-    const missionDistance = instance.distance_km || (instance.tier_minimum * 5);
-
-    // Update vehicle odometer and delivery count
-    await c.env.DB
+  const payout = [
+    c.env.DB
       .prepare(
-        `UPDATE character_vehicles
-         SET odometer_km = odometer_km + ?,
+        `INSERT INTO character_finances (id, character_id, primary_currency_balance, total_earned_career)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(character_id) DO UPDATE SET
+           primary_currency_balance = primary_currency_balance + excluded.primary_currency_balance,
+           total_earned_career = total_earned_career + excluded.total_earned_career,
+           updated_at = datetime('now')`
+      )
+      .bind(nanoid(), characterId, finalCredits, finalCredits),
+    c.env.DB
+      .prepare(
+        `UPDATE characters
+         SET carrier_rating = MIN(?, MAX(0, carrier_rating + ?)),
+             rating_visible = MIN(?, MAX(0, carrier_rating + ?)),
              total_deliveries = total_deliveries + ?,
-             total_distance_km = total_distance_km + ?,
+             perfect_deliveries = perfect_deliveries + ?,
+             failed_deliveries = failed_deliveries + ?,
              updated_at = datetime('now')
-         WHERE id = ? AND character_id = ?`
+         WHERE id = ?`
       )
       .bind(
-        missionDistance,
-        completion.outcome === 'SUCCESS' ? 1 : 0,
-        missionDistance,
-        vehicleId,
-        characterId
-      )
-      .run();
-
-    // Apply minor wear on failure (1% damage chance)
-    if (completion.outcome === 'FAILURE' && Math.random() < 0.3) {
-      await c.env.DB
-        .prepare(
-          `UPDATE character_vehicles
-           SET current_hull_points = MAX(1, current_hull_points - 5),
-               is_damaged = CASE WHEN current_hull_points - 5 < 20 THEN 1 ELSE is_damaged END,
-               accidents = accidents + 1
-           WHERE id = ? AND character_id = ?`
-        )
-        .bind(vehicleId, characterId)
-        .run();
-    }
-
-    // Consume fuel based on distance
-    const fuelConsumed = Math.round(missionDistance * 0.1); // ~10L per 100km average
-    await c.env.DB
+        MAX_RATING, ratingChange, MAX_RATING, ratingChange,
+        succeeded, perfect, status === 'FAILED' ? 1 : 0, characterId
+      ),
+    c.env.DB
       .prepare(
-        `UPDATE character_vehicles
-         SET current_fuel = MAX(0, current_fuel - ?)
-         WHERE id = ? AND character_id = ?`
+        `UPDATE rating_components
+         SET missions_completed = missions_completed + ?,
+             consecutive_completions = CASE WHEN ? = 1 THEN consecutive_completions + 1 ELSE 0 END,
+             packages_damaged = packages_damaged + ?
+         WHERE character_id = ?`
       )
-      .bind(fuelConsumed, vehicleId, characterId)
-      .run();
-  }
-
-  // Log completion
-  await c.env.DB
-    .prepare(
-      `INSERT INTO mission_log (id, mission_instance_id, event_type, event_data, created_at)
-       VALUES (?, ?, 'MISSION_COMPLETED', ?, datetime('now'))`
-    )
-    .bind(nanoid(), instanceId, JSON.stringify({
+      .bind(succeeded, succeeded, cargoCondition < 100 ? 1 : 0, characterId),
+    logEvent(c.env.DB, instanceId, `MISSION_${status}`, {
       outcome: completion.outcome,
       credits: finalCredits,
       xp: finalXp,
       ratingChange,
-    }))
-    .run();
+      cargoCondition,
+    }),
+  ];
+
+  if (vehicleId) {
+    payout.push(
+      c.env.DB
+        .prepare(
+          `UPDATE character_vehicles
+           SET odometer_km = odometer_km + ?,
+               total_distance_km = total_distance_km + ?,
+               total_deliveries = total_deliveries + ?
+           WHERE id = ? AND character_id = ?`
+        )
+        .bind(distance, distance, succeeded, vehicleId, characterId),
+      // The company refuels and repairs its own bikes; everyone else pays for fuel
+      c.env.DB
+        .prepare(
+          `UPDATE character_vehicles
+           SET current_fuel = CASE WHEN corporate_issued = 1 THEN vd.fuel_capacity
+                 ELSE MAX(0, current_fuel - ? * vd.fuel_consumption_per_km) END,
+               current_hull_points = CASE WHEN corporate_issued = 1 THEN vd.max_hull_points
+                 ELSE current_hull_points END,
+               is_damaged = CASE WHEN corporate_issued = 1 THEN 0 ELSE is_damaged END
+           FROM vehicle_definitions vd
+           WHERE vd.id = vehicle_definition_id AND character_vehicles.id = ? AND character_id = ?`
+        )
+        .bind(distance, vehicleId, characterId)
+    );
+  }
+
+  let progress: Awaited<ReturnType<typeof addCharacterXP>>;
+  try {
+    await c.env.DB.batch(payout);
+    progress = await addCharacterXP(c.env.DB, characterId, finalXp);
+  } catch (err) {
+    console.error(`Mission ${instanceId} was completed but the payout failed`, err);
+    throw err;
+  }
 
   // Get updated character
   const updatedCharacter = await getCharacter(c.env.DB, characterId);
@@ -984,6 +1040,10 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     : completion.outcome === 'PARTIAL'
       ? 'Partial completion noted. Reduced payment processed.'
       : 'Mission failed. The Algorithm has taken note.';
+
+  if (progress.tierUp) {
+    message += ` You are now Tier ${progress.newTier}.`;
+  }
 
   if (eventRewardMod > 1.0) {
     message += ` District conditions granted a ${Math.round((eventRewardMod - 1) * 100)}% bonus.`;
@@ -998,6 +1058,10 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
         xp: finalXp,
         ratingChange,
         timeBonus: timeBonusMultiplier > 1,
+        perfect: perfect === 1,
+        cargoCondition,
+        tierUp: progress.tierUp,
+        newTier: progress.newTier,
         eventBonus: eventRewardMod !== 1.0,
         eventMultiplier: eventRewardMod,
       },
@@ -1019,14 +1083,7 @@ missionRoutes.post('/:id/combat/resolve', async (c) => {
   const instanceId = c.req.param('id');
   const characterId = c.get('characterId')!;
 
-  // Verify mission ownership
-  const instance = await c.env.DB
-    .prepare(
-      `SELECT * FROM mission_instances
-       WHERE id = ? AND character_id = ? AND status = 'IN_PROGRESS'`
-    )
-    .bind(instanceId, characterId)
-    .first();
+  const instance = await getRun(c.env.DB, instanceId, characterId);
 
   if (!instance) {
     return c.json({
@@ -1097,7 +1154,7 @@ missionRoutes.post('/:id/combat/resolve', async (c) => {
 
   await c.env.DB
     .prepare(
-      `UPDATE mission_instances SET current_state = ? WHERE id = ?`
+      `UPDATE character_missions SET current_state = ? WHERE id = ?`
     )
     .bind(JSON.stringify(currentState), instanceId)
     .run();
@@ -1108,23 +1165,7 @@ missionRoutes.post('/:id/combat/resolve', async (c) => {
 
   if (endReason === 'VICTORY') {
     // Check if this completes a combat checkpoint
-    const combatCheckpoint = await c.env.DB
-      .prepare(
-        `SELECT id FROM mission_checkpoints
-         WHERE mission_instance_id = ? AND checkpoint_type = 'COMBAT'
-         AND is_completed = 0
-         LIMIT 1`
-      )
-      .bind(instanceId)
-      .first<{ id: string }>();
-
-    if (combatCheckpoint) {
-      await c.env.DB
-        .prepare("UPDATE mission_checkpoints SET is_completed = 1, completed_at = datetime('now') WHERE id = ?")
-        .bind(combatCheckpoint.id)
-        .run();
-      checkpointCompleted = true;
-    }
+    checkpointCompleted = await completeCheckpoint(c.env.DB, instanceId, 'COMBAT');
 
     missionUpdate = { outcome: 'VICTORY', checkpointCompleted };
   } else if (endReason === 'DEFEAT') {
@@ -1160,14 +1201,7 @@ missionRoutes.post('/:id/abandon', async (c) => {
   const instanceId = c.req.param('id');
   const characterId = c.get('characterId')!;
 
-  // Verify mission ownership and status
-  const instance = await c.env.DB
-    .prepare(
-      `SELECT * FROM mission_instances
-       WHERE id = ? AND character_id = ? AND status = 'IN_PROGRESS'`
-    )
-    .bind(instanceId, characterId)
-    .first();
+  const instance = await getRun(c.env.DB, instanceId, characterId);
 
   if (!instance) {
     return c.json({
@@ -1179,35 +1213,7 @@ missionRoutes.post('/:id/abandon', async (c) => {
     }, 404);
   }
 
-  // Apply abandonment penalty
-  const ratingPenalty = -5;
-
-  await c.env.DB
-    .prepare(
-      `UPDATE mission_instances
-       SET status = 'ABANDONED', completed_at = datetime('now'), rating_change = ?
-       WHERE id = ?`
-    )
-    .bind(ratingPenalty, instanceId)
-    .run();
-
-  await c.env.DB
-    .prepare(
-      `UPDATE characters
-       SET carrier_rating = MAX(0, carrier_rating + ?), updated_at = datetime('now')
-       WHERE id = ?`
-    )
-    .bind(ratingPenalty, characterId)
-    .run();
-
-  // Log abandonment
-  await c.env.DB
-    .prepare(
-      `INSERT INTO mission_log (id, mission_instance_id, event_type, event_data, created_at)
-       VALUES (?, ?, 'MISSION_ABANDONED', ?, datetime('now'))`
-    )
-    .bind(nanoid(), instanceId, JSON.stringify({ ratingPenalty }))
-    .run();
+  const ratingPenalty = await closeFailedRun(c.env.DB, instance, 'ABANDONED');
 
   return c.json({
     success: true,
@@ -1241,7 +1247,7 @@ async function processMoveAction(
   // Update mission state with new location
   await db
     .prepare(
-      `UPDATE mission_instances
+      `UPDATE character_missions
        SET current_state = json_set(COALESCE(current_state, '{}'), '$.location', ?)
        WHERE id = ?`
     )
@@ -1249,22 +1255,7 @@ async function processMoveAction(
     .run();
 
   // Check if this completes a checkpoint
-  const locationCheckpoint = await db
-    .prepare(
-      `SELECT id FROM mission_checkpoints
-       WHERE mission_instance_id = ? AND checkpoint_type = 'REACH_LOCATION'
-       AND is_completed = 0
-       AND checkpoint_data LIKE ?`
-    )
-    .bind(instanceId, `%${destination}%`)
-    .first<{ id: string }>();
-
-  if (locationCheckpoint) {
-    await db
-      .prepare("UPDATE mission_checkpoints SET is_completed = 1, completed_at = datetime('now') WHERE id = ?")
-      .bind(locationCheckpoint.id)
-      .run();
-
+  if (await completeCheckpoint(db, instanceId, 'REACH_LOCATION', [destination])) {
     return {
       success: true,
       outcome: 'CHECKPOINT_REACHED',
@@ -1281,12 +1272,11 @@ async function processMoveAction(
 
 async function processSkillCheck(
   db: D1Database,
-  _instanceId: string,
+  instanceId: string,
   characterId: string,
   params?: Record<string, unknown>
 ): Promise<{ success: boolean; outcome: string; details: Record<string, unknown> }> {
   const skillCode = params?.skill as string | undefined;
-  const difficulty = (params?.difficulty as number) ?? 10;
 
   if (!skillCode) {
     return {
@@ -1311,6 +1301,12 @@ async function processSkillCheck(
     };
   }
 
+  // A mission step sets its own difficulty; the request cannot lower it
+  const checkpoint = await findReachableCheckpoint(db, instanceId, 'SKILL_CHECK', [skillCode]);
+  const difficulty = Number(
+    checkpoint ? parseCheckpointData(checkpoint).difficulty : params?.difficulty ?? 10
+  );
+
   // Roll 2d6 + total bonus vs difficulty
   const roll1 = Math.floor(Math.random() * 6) + 1;
   const roll2 = Math.floor(Math.random() * 6) + 1;
@@ -1329,10 +1325,30 @@ async function processSkillCheck(
   if (isCriticalSuccess) outcome = 'CRITICAL_SUCCESS';
   if (isCriticalFailure) outcome = 'CRITICAL_FAILURE';
 
+  const passed = success || isCriticalSuccess;
+  let checkpointCompleted = false;
+  let cargoDamage = 0;
+  if (checkpoint && passed) {
+    checkpointCompleted = await completeCheckpoint(db, instanceId, 'SKILL_CHECK', [skillCode]);
+  } else if (checkpoint) {
+    // The step can be tried again, but each failure knocks the cargo about
+    cargoDamage = CARGO_DAMAGE_PER_FAILURE;
+    await db
+      .prepare(
+        `UPDATE character_missions
+         SET cargo_current_condition = MAX(0, cargo_current_condition - ?)
+         WHERE id = ?`
+      )
+      .bind(cargoDamage, instanceId)
+      .run();
+  }
+
   return {
-    success: success || isCriticalSuccess,
+    success: passed,
     outcome,
     details: {
+      checkpointCompleted,
+      cargoDamage,
       skill: checkData.skillCode,
       skillName: checkData.skillName,
       roll: [roll1, roll2],
@@ -1376,22 +1392,7 @@ async function processInteraction(
   }
 
   // Check if this completes an interaction checkpoint
-  const interactCheckpoint = await db
-    .prepare(
-      `SELECT id FROM mission_checkpoints
-       WHERE mission_instance_id = ? AND checkpoint_type = 'INTERACT'
-       AND is_completed = 0
-       AND checkpoint_data LIKE ?`
-    )
-    .bind(instanceId, `%${targetId}%`)
-    .first<{ id: string }>();
-
-  if (interactCheckpoint) {
-    await db
-      .prepare("UPDATE mission_checkpoints SET is_completed = 1, completed_at = datetime('now') WHERE id = ?")
-      .bind(interactCheckpoint.id)
-      .run();
-
+  if (await completeCheckpoint(db, instanceId, 'INTERACT', [targetId])) {
     return {
       success: true,
       outcome: 'INTERACTION_COMPLETE',
@@ -1557,7 +1558,7 @@ async function processCombatAction(
 ): Promise<{ success: boolean; outcome: string; details: Record<string, unknown> }> {
   // Check if there's already an active combat
   const instance = await db
-    .prepare('SELECT current_state FROM mission_instances WHERE id = ?')
+    .prepare('SELECT current_state FROM character_missions WHERE id = ?')
     .bind(instanceId)
     .first<{ current_state: string | null }>();
 
@@ -1705,7 +1706,7 @@ async function processCombatAction(
   currentState.activeCombatId = combatId;
   await db
     .prepare(
-      `UPDATE mission_instances SET current_state = ? WHERE id = ?`
+      `UPDATE character_missions SET current_state = ? WHERE id = ?`
     )
     .bind(JSON.stringify(currentState), instanceId)
     .run();
@@ -2045,24 +2046,9 @@ async function processDialogueAction(
   }
 
   // Check if this dialogue completes a mission checkpoint
-  const dialogueCheckpoint = await db
-    .prepare(
-      `SELECT id FROM mission_checkpoints
-       WHERE mission_instance_id = ? AND checkpoint_type = 'DIALOGUE'
-       AND is_completed = 0
-       AND (checkpoint_data LIKE ? OR checkpoint_data LIKE ?)`
-    )
-    .bind(instanceId, `%${targetNpcId}%`, `%${npc.name}%`)
-    .first<{ id: string }>();
-
-  let checkpointCompleted = false;
-  if (dialogueCheckpoint) {
-    await db
-      .prepare("UPDATE mission_checkpoints SET is_completed = 1, completed_at = datetime('now') WHERE id = ?")
-      .bind(dialogueCheckpoint.id)
-      .run();
-    checkpointCompleted = true;
-  }
+  const checkpointCompleted = await completeCheckpoint(
+    db, instanceId, 'DIALOGUE', [targetNpcId, npc.name]
+  );
 
   return {
     success: true,
@@ -2189,7 +2175,7 @@ async function processUseItemAction(
           if (effect.attribute && effect.amount && effect.duration) {
             // Store temporary buff in mission state
             const instance = await db
-              .prepare('SELECT current_state FROM mission_instances WHERE id = ?')
+              .prepare('SELECT current_state FROM character_missions WHERE id = ?')
               .bind(instanceId)
               .first<{ current_state: string | null }>();
 
@@ -2202,7 +2188,7 @@ async function processUseItemAction(
             });
 
             await db
-              .prepare('UPDATE mission_instances SET current_state = ? WHERE id = ?')
+              .prepare('UPDATE character_missions SET current_state = ? WHERE id = ?')
               .bind(JSON.stringify(state), instanceId)
               .run();
 
@@ -2240,22 +2226,7 @@ async function processUseItemAction(
 
   // Check if using item on specific target completes a checkpoint
   if (targetId) {
-    const useItemCheckpoint = await db
-      .prepare(
-        `SELECT id FROM mission_checkpoints
-         WHERE mission_instance_id = ? AND checkpoint_type = 'USE_ITEM'
-         AND is_completed = 0
-         AND (checkpoint_data LIKE ? OR checkpoint_data LIKE ?)`
-      )
-      .bind(instanceId, `%${itemId}%`, `%${targetId}%`)
-      .first<{ id: string }>();
-
-    if (useItemCheckpoint) {
-      await db
-        .prepare("UPDATE mission_checkpoints SET is_completed = 1, completed_at = datetime('now') WHERE id = ?")
-        .bind(useItemCheckpoint.id)
-        .run();
-
+    if (await completeCheckpoint(db, instanceId, 'USE_ITEM', [itemId, targetId])) {
       return {
         success: true,
         outcome: 'ITEM_USED_CHECKPOINT_COMPLETE',
@@ -2313,13 +2284,10 @@ async function processStealthAction(
   const character = await db
     .prepare(
       `SELECT c.id, c.current_location_id,
-              COALESCE(cs_stealth.current_level, 0) as stealth_level,
-              COALESCE(ca.effective_value, 10) as agi_value
+              COALESCE(cs_stealth.current_level, 0) as stealth_level
        FROM characters c
        LEFT JOIN character_skills cs_stealth ON c.id = cs_stealth.character_id
          AND cs_stealth.skill_id = (SELECT id FROM skill_definitions WHERE code = 'STEALTH')
-       LEFT JOIN character_attributes ca ON c.id = ca.character_id
-         AND ca.attribute_id = (SELECT id FROM attribute_definitions WHERE code = 'AGI')
        WHERE c.id = ?`
     )
     .bind(characterId)
@@ -2327,7 +2295,6 @@ async function processStealthAction(
       id: string;
       current_location_id: string | null;
       stealth_level: number;
-      agi_value: number;
     }>();
 
   if (!character) {
@@ -2367,7 +2334,8 @@ async function processStealthAction(
   const adjustedDifficulty = Math.round(baseDifficulty * detectionMod);
 
   // Roll stealth check: 2d6 + AGI mod + Stealth skill vs difficulty
-  const agiMod = Math.floor((character.agi_value - 10) / 2);
+  const agility = await getEffectiveAttribute(db, characterId, 'AGI');
+  const agiMod = Math.floor((agility - 10) / 2);
   const roll1 = Math.floor(Math.random() * 6) + 1;
   const roll2 = Math.floor(Math.random() * 6) + 1;
   const rollTotal = roll1 + roll2;
@@ -2404,7 +2372,7 @@ async function processStealthAction(
 
   // Update mission state with stealth status
   const instance = await db
-    .prepare('SELECT current_state FROM mission_instances WHERE id = ?')
+    .prepare('SELECT current_state FROM character_missions WHERE id = ?')
     .bind(instanceId)
     .first<{ current_state: string | null }>();
 
@@ -2417,30 +2385,12 @@ async function processStealthAction(
   };
 
   await db
-    .prepare('UPDATE mission_instances SET current_state = ? WHERE id = ?')
+    .prepare('UPDATE character_missions SET current_state = ? WHERE id = ?')
     .bind(JSON.stringify(state), instanceId)
     .run();
 
   // Check if stealth completes a checkpoint
-  let checkpointCompleted = false;
-  if (success) {
-    const stealthCheckpoint = await db
-      .prepare(
-        `SELECT id FROM mission_checkpoints
-         WHERE mission_instance_id = ? AND checkpoint_type = 'STEALTH'
-         AND is_completed = 0`
-      )
-      .bind(instanceId)
-      .first<{ id: string }>();
-
-    if (stealthCheckpoint) {
-      await db
-        .prepare("UPDATE mission_checkpoints SET is_completed = 1, completed_at = datetime('now') WHERE id = ?")
-        .bind(stealthCheckpoint.id)
-        .run();
-      checkpointCompleted = true;
-    }
-  }
+  const checkpointCompleted = success && await completeCheckpoint(db, instanceId, 'STEALTH');
 
   return {
     success,
@@ -2487,7 +2437,7 @@ async function processWaitAction(
   // Get mission instance to check time remaining
   const instance = await db
     .prepare(
-      `SELECT started_at, time_limit_minutes, current_state FROM mission_instances WHERE id = ?`
+      `SELECT started_at, time_limit_minutes, current_state FROM character_missions WHERE id = ?`
     )
     .bind(instanceId)
     .first<{
@@ -2567,30 +2517,13 @@ async function processWaitAction(
 
   // Save updated state
   await db
-    .prepare('UPDATE mission_instances SET current_state = ? WHERE id = ?')
+    .prepare('UPDATE character_missions SET current_state = ? WHERE id = ?')
     .bind(JSON.stringify(state), instanceId)
     .run();
 
   // Check if waiting at a location completes a checkpoint
-  let checkpointCompleted = false;
-  if (reason === 'STAKE_OUT' || reason === 'OBSERVE') {
-    const waitCheckpoint = await db
-      .prepare(
-        `SELECT id FROM mission_checkpoints
-         WHERE mission_instance_id = ? AND checkpoint_type = 'WAIT'
-         AND is_completed = 0`
-      )
-      .bind(instanceId)
-      .first<{ id: string }>();
-
-    if (waitCheckpoint) {
-      await db
-        .prepare("UPDATE mission_checkpoints SET is_completed = 1, completed_at = datetime('now') WHERE id = ?")
-        .bind(waitCheckpoint.id)
-        .run();
-      checkpointCompleted = true;
-    }
-  }
+  const checkpointCompleted = (reason === 'STAKE_OUT' || reason === 'OBSERVE')
+    && await completeCheckpoint(db, instanceId, 'WAIT');
 
   // Determine outcome narrative
   let narrative = `You wait for ${duration} minutes.`;

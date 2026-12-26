@@ -170,7 +170,9 @@ export interface MissionDefinition {
   name: string;
   mission_type: MissionType;
   tier_minimum: number;
-  tier_maximum: number;
+  /** Set only when a mission has an upper tier; the schema has no column for it yet. */
+  tier_maximum?: number;
+  difficulty_rating: number;
   description: string | null;
   briefing_text: string | null;
   base_credits: number;
@@ -180,6 +182,11 @@ export interface MissionDefinition {
   cargo_weight_kg: number | null;
   required_vehicle_class: VehicleClass | null;
   distance_km: number | null;
+  required_skills: string | null; // JSON {skill code: level}
+  required_reputation: string | null; // JSON {faction id: value}
+  rating_reward: number;
+  failure_rating_penalty: number;
+  damage_penalty_per_percent: number;
   is_repeatable: number;
   cooldown_hours: number | null;
   created_at: string;
@@ -191,6 +198,10 @@ export interface CharacterMission {
   id: string;
   character_id: string;
   mission_id: string;
+  mission_definition_id: string;
+  time_limit_minutes: number | null;
+  current_state: string | null; // JSON
+  cargo_current_condition: number | null;
   status: MissionStatus;
   accepted_at: string;
   started_at: string | null;
@@ -217,8 +228,7 @@ export interface Faction {
   territory_description: string | null;
   leader_npc_id: string | null;
   headquarters_location_id: string | null;
-  is_joinable: number;
-  is_hostile_default: number;
+  joinable_by_player: number;
   created_at: string;
   updated_at: string;
 }

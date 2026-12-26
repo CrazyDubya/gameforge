@@ -8,6 +8,10 @@ import {
   type User,
   type Character,
 } from '@/stores/authStore';
+import { clearAlgorithmData } from '@/stores/algorithmStore';
+import { clearCharacterData } from '@/stores/characterStore';
+import { clearInventoryData } from '@/stores/inventoryStore';
+import { clearMissionData } from '@/stores/missionStore';
 
 // =============================================================================
 // TYPES
@@ -31,8 +35,22 @@ interface LoginResponse {
   expiresIn: number;
 }
 
+/** Character row as returned by GET /characters */
+interface CharacterRow {
+  id: string;
+  legal_name: string;
+  street_name: string | null;
+  handle: string | null;
+  current_tier: number;
+  carrier_rating: number;
+  current_health: number;
+  max_health: number;
+  is_active: number;
+  created_at: string;
+}
+
 interface CharacterListResponse {
-  characters: Character[];
+  characters: CharacterRow[];
   count: number;
 }
 
@@ -124,8 +142,20 @@ export const authService = {
   async fetchCharacters(): Promise<Character[]> {
     try {
       const response = await api.get<CharacterListResponse>('/characters');
-      authStore.setCharacters(response.characters);
-      return response.characters;
+      const characters: Character[] = response.characters.map((c) => ({
+        id: c.id,
+        legalName: c.legal_name,
+        streetName: c.street_name ?? undefined,
+        handle: c.handle ?? undefined,
+        currentTier: c.current_tier,
+        carrierRating: c.carrier_rating,
+        currentHealth: c.current_health,
+        maxHealth: c.max_health,
+        isActive: c.is_active === 1,
+        createdAt: c.created_at,
+      }));
+      authStore.setCharacters(characters);
+      return characters;
     } catch (error) {
       console.error('Failed to fetch characters:', error);
       return [];
@@ -143,6 +173,11 @@ export const authService = {
         `/characters/${characterId}/select`
       );
 
+      // Pages only load data they do not have, so drop the previous character's
+      clearCharacterData();
+      clearMissionData();
+      clearInventoryData();
+      clearAlgorithmData();
       authStore.setActiveCharacter(characterId, {
         accessToken: response.accessToken,
         refreshToken: response.refreshToken,

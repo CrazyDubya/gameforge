@@ -25,7 +25,6 @@ interface SeedResult {
 // Factions
 const FACTIONS = [
   {
-    id: nanoid(),
     code: 'OMNIDELIVER',
     name: 'OmniDeliver Corporation',
     faction_type: 'CORPORATION',
@@ -35,7 +34,6 @@ const FACTIONS = [
     is_hostile_default: 0,
   },
   {
-    id: nanoid(),
     code: 'CHROME_RUNNERS',
     name: 'Chrome Runners',
     faction_type: 'GANG',
@@ -45,7 +43,6 @@ const FACTIONS = [
     is_hostile_default: 0,
   },
   {
-    id: nanoid(),
     code: 'NEON_SAINTS',
     name: 'The Neon Saints',
     faction_type: 'SYNDICATE',
@@ -55,7 +52,6 @@ const FACTIONS = [
     is_hostile_default: 0,
   },
   {
-    id: nanoid(),
     code: 'CIRCUIT_BREAKERS',
     name: 'Circuit Breakers',
     faction_type: 'UNDERGROUND',
@@ -65,7 +61,6 @@ const FACTIONS = [
     is_hostile_default: 0,
   },
   {
-    id: nanoid(),
     code: 'IRON_DRAGONS',
     name: 'Iron Dragons',
     faction_type: 'GANG',
@@ -75,7 +70,6 @@ const FACTIONS = [
     is_hostile_default: 1,
   },
   {
-    id: nanoid(),
     code: 'CIVIC_GUARD',
     name: 'Civic Guard',
     faction_type: 'GOVERNMENT',
@@ -88,41 +82,41 @@ const FACTIONS = [
 
 // Attributes
 const ATTRIBUTES = [
-  { id: nanoid(), code: 'STR', name: 'Strength', description: 'Physical power and melee damage', category: 'PHYSICAL' },
-  { id: nanoid(), code: 'AGI', name: 'Agility', description: 'Speed, reflexes, and evasion', category: 'PHYSICAL' },
-  { id: nanoid(), code: 'VIT', name: 'Vitality', description: 'Health and endurance', category: 'PHYSICAL' },
-  { id: nanoid(), code: 'INT', name: 'Intelligence', description: 'Technical skill and hacking', category: 'MENTAL' },
-  { id: nanoid(), code: 'PRC', name: 'Perception', description: 'Awareness and accuracy', category: 'MENTAL' },
-  { id: nanoid(), code: 'CHA', name: 'Charisma', description: 'Social influence and negotiation', category: 'SOCIAL' },
-  { id: nanoid(), code: 'WIL', name: 'Willpower', description: 'Mental fortitude and humanity', category: 'MENTAL' },
-  { id: nanoid(), code: 'VEL', name: 'Velocity', description: 'Movement speed and initiative', category: 'PHYSICAL' },
+  { code: 'STR', name: 'Strength', description: 'Physical power and melee damage', category: 'PHYSICAL' },
+  { code: 'AGI', name: 'Agility', description: 'Speed, reflexes, and evasion', category: 'PHYSICAL' },
+  { code: 'VIT', name: 'Vitality', description: 'Health and endurance', category: 'PHYSICAL' },
+  { code: 'INT', name: 'Intelligence', description: 'Technical skill and hacking', category: 'MENTAL' },
+  { code: 'PRC', name: 'Perception', description: 'Awareness and accuracy', category: 'MENTAL' },
+  { code: 'CHA', name: 'Charisma', description: 'Social influence and negotiation', category: 'SOCIAL' },
+  { code: 'WIL', name: 'Willpower', description: 'Mental fortitude and humanity', category: 'MENTAL' },
+  { code: 'VEL', name: 'Velocity', description: 'Movement speed and initiative', category: 'PHYSICAL' },
 ];
 
 // Skills
 const SKILLS = [
   // Combat
-  { id: nanoid(), code: 'FIREARMS', name: 'Firearms', category: 'COMBAT', governing_attribute: 'PRC' },
-  { id: nanoid(), code: 'MELEE', name: 'Melee Combat', category: 'COMBAT', governing_attribute: 'STR' },
-  { id: nanoid(), code: 'EVASION', name: 'Evasion', category: 'COMBAT', governing_attribute: 'AGI' },
-  { id: nanoid(), code: 'HEAVY_WEAPONS', name: 'Heavy Weapons', category: 'COMBAT', governing_attribute: 'STR' },
+  { code: 'FIREARMS', name: 'Firearms', category: 'COMBAT', governing_attribute: 'PRC' },
+  { code: 'MELEE', name: 'Melee Combat', category: 'COMBAT', governing_attribute: 'STR' },
+  { code: 'EVASION', name: 'Evasion', category: 'COMBAT', governing_attribute: 'AGI' },
+  { code: 'HEAVY_WEAPONS', name: 'Heavy Weapons', category: 'COMBAT', governing_attribute: 'STR' },
 
   // Technical
-  { id: nanoid(), code: 'HACKING', name: 'Hacking', category: 'TECHNICAL', governing_attribute: 'INT' },
-  { id: nanoid(), code: 'ELECTRONICS', name: 'Electronics', category: 'TECHNICAL', governing_attribute: 'INT' },
-  { id: nanoid(), code: 'MECHANICS', name: 'Mechanics', category: 'TECHNICAL', governing_attribute: 'INT' },
-  { id: nanoid(), code: 'CYBERTECH', name: 'Cybertech', category: 'TECHNICAL', governing_attribute: 'INT' },
+  { code: 'HACKING', name: 'Hacking', category: 'TECHNICAL', governing_attribute: 'INT' },
+  { code: 'ELECTRONICS', name: 'Electronics', category: 'TECHNICAL', governing_attribute: 'INT' },
+  { code: 'MECHANICS', name: 'Mechanics', category: 'TECHNICAL', governing_attribute: 'INT' },
+  { code: 'CYBERTECH', name: 'Cybertech', category: 'TECHNICAL', governing_attribute: 'INT' },
 
   // Physical
-  { id: nanoid(), code: 'ATHLETICS', name: 'Athletics', category: 'PHYSICAL', governing_attribute: 'AGI' },
-  { id: nanoid(), code: 'STEALTH', name: 'Stealth', category: 'PHYSICAL', governing_attribute: 'AGI' },
-  { id: nanoid(), code: 'DRIVING', name: 'Driving', category: 'PHYSICAL', governing_attribute: 'VEL' },
-  { id: nanoid(), code: 'PARKOUR', name: 'Parkour', category: 'PHYSICAL', governing_attribute: 'AGI' },
+  { code: 'ATHLETICS', name: 'Athletics', category: 'PHYSICAL', governing_attribute: 'AGI' },
+  { code: 'STEALTH', name: 'Stealth', category: 'PHYSICAL', governing_attribute: 'AGI' },
+  { code: 'DRIVING', name: 'Driving', category: 'PHYSICAL', governing_attribute: 'VEL' },
+  { code: 'PARKOUR', name: 'Parkour', category: 'PHYSICAL', governing_attribute: 'AGI' },
 
   // Social
-  { id: nanoid(), code: 'NEGOTIATION', name: 'Negotiation', category: 'SOCIAL', governing_attribute: 'CHA' },
-  { id: nanoid(), code: 'INTIMIDATION', name: 'Intimidation', category: 'SOCIAL', governing_attribute: 'CHA' },
-  { id: nanoid(), code: 'STREETWISE', name: 'Streetwise', category: 'SOCIAL', governing_attribute: 'CHA' },
-  { id: nanoid(), code: 'DECEPTION', name: 'Deception', category: 'SOCIAL', governing_attribute: 'CHA' },
+  { code: 'NEGOTIATION', name: 'Negotiation', category: 'SOCIAL', governing_attribute: 'CHA' },
+  { code: 'INTIMIDATION', name: 'Intimidation', category: 'SOCIAL', governing_attribute: 'CHA' },
+  { code: 'STREETWISE', name: 'Streetwise', category: 'SOCIAL', governing_attribute: 'CHA' },
+  { code: 'DECEPTION', name: 'Deception', category: 'SOCIAL', governing_attribute: 'CHA' },
 ];
 
 // Tier definitions
@@ -143,7 +137,6 @@ const TIERS = [
 const MISSIONS = [
   // Tier 1 missions
   {
-    id: nanoid(),
     code: 'BASIC_DELIVERY',
     name: 'Standard Package Delivery',
     mission_type: 'STANDARD',
@@ -158,7 +151,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'EXPRESS_RUN',
     name: 'Express Delivery',
     mission_type: 'EXPRESS',
@@ -173,7 +165,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'FRAGILE_PACKAGE',
     name: 'Fragile Cargo',
     mission_type: 'STANDARD',
@@ -188,7 +179,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'HAZMAT_HAUL',
     name: 'Hazardous Materials Transport',
     mission_type: 'HAZMAT',
@@ -203,7 +193,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'COVERT_DROP',
     name: 'Discrete Delivery',
     mission_type: 'COVERT',
@@ -218,7 +207,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'ESCORT_VIP',
     name: 'VIP Escort',
     mission_type: 'ESCORT',
@@ -233,7 +221,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'DATA_RUN',
     name: 'Data Courier',
     mission_type: 'COVERT',
@@ -248,7 +235,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'COMBAT_DELIVERY',
     name: 'Hot Zone Delivery',
     mission_type: 'COMBAT',
@@ -263,7 +249,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'EXTRACTION',
     name: 'Asset Extraction',
     mission_type: 'EXTRACTION',
@@ -279,7 +264,6 @@ const MISSIONS = [
   },
   // New missions - Tier 1-2 (Entry Level)
   {
-    id: nanoid(),
     code: 'FOOD_DELIVERY',
     name: 'Meal Run',
     mission_type: 'STANDARD',
@@ -294,7 +278,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'DOCUMENT_COURIER',
     name: 'Document Transfer',
     mission_type: 'STANDARD',
@@ -309,7 +292,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'PHARMACY_RUN',
     name: 'Medicine Delivery',
     mission_type: 'STANDARD',
@@ -325,7 +307,6 @@ const MISSIONS = [
   },
   // New missions - Tier 2-4 (Developing)
   {
-    id: nanoid(),
     code: 'CORPORATE_INTERNAL',
     name: 'Internal Corp Transfer',
     mission_type: 'STANDARD',
@@ -340,7 +321,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'NIGHT_EXPRESS',
     name: 'After Hours Rush',
     mission_type: 'EXPRESS',
@@ -355,7 +335,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'ORGAN_TRANSPORT',
     name: 'Medical Priority',
     mission_type: 'EXPRESS',
@@ -371,7 +350,6 @@ const MISSIONS = [
   },
   // New missions - Tier 4-6 (Professional)
   {
-    id: nanoid(),
     code: 'CORPORATE_ESPIONAGE',
     name: 'Quiet Acquisition',
     mission_type: 'COVERT',
@@ -386,7 +364,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'WITNESS_RELOCATION',
     name: 'Witness Protection',
     mission_type: 'ESCORT',
@@ -401,7 +378,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'CONTRABAND_BASIC',
     name: 'Grey Market Goods',
     mission_type: 'COVERT',
@@ -417,7 +393,6 @@ const MISSIONS = [
   },
   // New missions - Tier 5-7 (Expert)
   {
-    id: nanoid(),
     code: 'PROTOTYPE_DELIVERY',
     name: 'Prototype Transfer',
     mission_type: 'COVERT',
@@ -432,7 +407,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'GANG_TERRITORY',
     name: 'No Man\'s Land',
     mission_type: 'COMBAT',
@@ -447,7 +421,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'BLACKMAIL_DROP',
     name: 'Leverage Delivery',
     mission_type: 'COVERT',
@@ -463,7 +436,6 @@ const MISSIONS = [
   },
   // New missions - Tier 7-10 (Elite)
   {
-    id: nanoid(),
     code: 'CORP_WAR_SUPPLY',
     name: 'War Material',
     mission_type: 'COMBAT',
@@ -478,7 +450,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'VIP_EXTRACTION_HOT',
     name: 'Hostile Extraction',
     mission_type: 'EXTRACTION',
@@ -493,7 +464,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'ALGORITHM_OVERRIDE',
     name: 'System Penetration',
     mission_type: 'COVERT',
@@ -508,7 +478,6 @@ const MISSIONS = [
     is_repeatable: 1,
   },
   {
-    id: nanoid(),
     code: 'MEGACORP_HEIST',
     name: 'The Big Score',
     mission_type: 'EXTRACTION',
@@ -528,7 +497,6 @@ const MISSIONS = [
 const ITEMS = [
   // Weapons
   {
-    id: nanoid(),
     code: 'PISTOL_BASIC',
     name: 'Street Pistol',
     item_type: 'WEAPON',
@@ -540,7 +508,6 @@ const ITEMS = [
     damage_type: 'PHYSICAL',
   },
   {
-    id: nanoid(),
     code: 'SMG_COMPACT',
     name: 'Compact SMG',
     item_type: 'WEAPON',
@@ -552,7 +519,6 @@ const ITEMS = [
     damage_type: 'PHYSICAL',
   },
   {
-    id: nanoid(),
     code: 'KNIFE_MONO',
     name: 'Monomolecular Blade',
     item_type: 'WEAPON',
@@ -566,7 +532,6 @@ const ITEMS = [
 
   // Armor
   {
-    id: nanoid(),
     code: 'JACKET_ARMORED',
     name: 'Armored Jacket',
     item_type: 'ARMOR',
@@ -576,7 +541,6 @@ const ITEMS = [
     armor_value: 2,
   },
   {
-    id: nanoid(),
     code: 'VEST_TACTICAL',
     name: 'Tactical Vest',
     item_type: 'ARMOR',
@@ -588,7 +552,6 @@ const ITEMS = [
 
   // Consumables
   {
-    id: nanoid(),
     code: 'STIM_HEALTH',
     name: 'Health Stim',
     item_type: 'CONSUMABLE',
@@ -598,7 +561,6 @@ const ITEMS = [
     effect_value: 20,
   },
   {
-    id: nanoid(),
     code: 'STIM_COMBAT',
     name: 'Combat Stim',
     item_type: 'CONSUMABLE',
@@ -610,7 +572,6 @@ const ITEMS = [
 
   // Gear
   {
-    id: nanoid(),
     code: 'COMM_ENCRYPTED',
     name: 'Encrypted Comm Unit',
     item_type: 'KEY_ITEM',
@@ -619,7 +580,6 @@ const ITEMS = [
     base_value: 100,
   },
   {
-    id: nanoid(),
     code: 'TOOLKIT_BASIC',
     name: 'Basic Toolkit',
     item_type: 'KEY_ITEM',
@@ -632,7 +592,6 @@ const ITEMS = [
 // Districts/Locations
 const DISTRICTS = [
   {
-    id: nanoid(),
     code: 'DOWNTOWN',
     name: 'Downtown',
     description: 'Corporate heart of the city. Clean, surveilled, expensive.',
@@ -640,7 +599,6 @@ const DISTRICTS = [
     surveillance_level: 5,
   },
   {
-    id: nanoid(),
     code: 'INDUSTRIAL',
     name: 'Industrial Zone',
     description: 'Factories and warehouses. Iron Dragon territory.',
@@ -648,7 +606,6 @@ const DISTRICTS = [
     surveillance_level: 2,
   },
   {
-    id: nanoid(),
     code: 'SLUMS',
     name: 'The Sprawl',
     description: 'Densely packed residential blocks. Gang activity high.',
@@ -656,7 +613,6 @@ const DISTRICTS = [
     surveillance_level: 1,
   },
   {
-    id: nanoid(),
     code: 'MARKET',
     name: 'Night Market',
     description: 'Black market hub. Everything has a price.',
@@ -664,7 +620,6 @@ const DISTRICTS = [
     surveillance_level: 1,
   },
   {
-    id: nanoid(),
     code: 'PORT',
     name: 'Docklands',
     description: 'Shipping and smuggling. Neon Saints controlled.',
@@ -672,7 +627,6 @@ const DISTRICTS = [
     surveillance_level: 2,
   },
   {
-    id: nanoid(),
     code: 'TECH_DISTRICT',
     name: 'Silicon Heights',
     description: 'Tech companies and research labs. High security.',
@@ -721,7 +675,7 @@ async function seedFactions(db: D1Database): Promise<SeedResult> {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
-          faction.id,
+          nanoid(),
           faction.code,
           faction.name,
           faction.faction_type,
@@ -750,7 +704,7 @@ async function seedAttributes(db: D1Database): Promise<SeedResult> {
           `INSERT OR IGNORE INTO attribute_definitions (id, code, name, description, category)
            VALUES (?, ?, ?, ?, ?)`
         )
-        .bind(attr.id, attr.code, attr.name, attr.description, attr.category)
+        .bind(nanoid(), attr.code, attr.name, attr.description, attr.category)
         .run();
       result.inserted++;
     } catch (e) {
@@ -777,7 +731,7 @@ async function seedSkills(db: D1Database): Promise<SeedResult> {
           `INSERT OR IGNORE INTO skill_definitions (id, code, name, category, governing_attribute_id)
            VALUES (?, ?, ?, ?, ?)`
         )
-        .bind(skill.id, skill.code, skill.name, skill.category, attr?.id ?? null)
+        .bind(nanoid(), skill.code, skill.name, skill.category, attr?.id ?? null)
         .run();
       result.inserted++;
     } catch (e) {
@@ -829,7 +783,7 @@ async function seedMissions(db: D1Database): Promise<SeedResult> {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
-          mission.id,
+          nanoid(),
           mission.code,
           mission.name,
           mission.mission_type,
@@ -865,7 +819,7 @@ async function seedItems(db: D1Database): Promise<SeedResult> {
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
-          item.id,
+          nanoid(),
           item.code,
           item.name,
           item.item_type,
@@ -895,7 +849,7 @@ async function seedDistricts(db: D1Database): Promise<SeedResult> {
            VALUES (?, ?, ?, ?, ?, ?)`
         )
         .bind(
-          district.id,
+          nanoid(),
           district.code,
           district.name,
           district.description,

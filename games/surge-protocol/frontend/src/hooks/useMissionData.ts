@@ -1,69 +1,61 @@
 /**
  * useMissionData - Hook for loading mission data into stores
  *
- * Fetches available missions, active mission, and manages mission actions.
- * Transforms API responses to match store types.
+ * Fetches available missions and the active mission, and runs mission actions.
  */
 
 import { useEffect, useCallback } from 'preact/hooks';
-import { useLocation } from 'wouter-preact';
-import { missionService } from '@/api';
-import type { MissionActionType } from '@/api';
+import { signal } from '@preact/signals';
+import { missionService, ApiError } from '@/api';
+import type { MissionActionRequest } from '@/api';
 import {
   availableMissions,
   activeMission,
+  lastStepResult,
+  lastPayout,
   setAvailableMissions,
   setActiveMission,
-  setTierInfo,
   setLoadingMissions,
   setLoadingActive,
   setMissionError,
-  removeMissionFromAvailable,
   isLoadingMissions,
   isLoadingActive,
   missionError,
-  hasActiveMission,
-  filteredMissions,
-  activeMissionProgress,
-  timeRemaining,
-} from '@/stores';
+  type MissionCheckpoint,
+} from '@/stores/missionStore';
 import { activeCharacterId } from '@/stores/authStore';
 import { toast } from '@/stores/uiStore';
+import { refreshCharacter } from './useCharacterData';
+
+/** True while an action is being sent, so a double click cannot send two. */
+const isBusy = signal(false);
+
+/** The request that attempts a step. */
+function toAction(step: MissionCheckpoint): MissionActionRequest {
+  const parameters = step.data ?? {};
+  switch (step.type) {
+    case 'REACH_LOCATION':
+      return { actionType: 'MOVE', parameters };
+    case 'WAIT':
+      return { actionType: 'WAIT', parameters: { reason: 'OBSERVE', ...parameters } };
+    default:
+      return {
+        actionType: step.type as MissionActionRequest['actionType'],
+        targetId: typeof parameters.target === 'string' ? parameters.target : undefined,
+        parameters,
+      };
+  }
+}
 
 export function useMissionData() {
-  const [, setLocation] = useLocation();
   const characterId = activeCharacterId.value;
 
-  /**
-   * Load available missions for current tier
-   */
   const loadAvailable = useCallback(async () => {
     if (!characterId) return;
-
     setLoadingMissions(true);
     setMissionError(null);
-
     try {
-      const response = await missionService.getAvailable();
-
-      // Transform API response to store format
-      // Transform API response to store format
-      setAvailableMissions(response.missions.map((m: any) => ({
-        id: m.id,
-        title: m.name,
-        description: m.description || '',
-        missionType: m.mission_type, // BE: mission_type
-        difficulty: mapDifficulty(m.difficulty_rating || 5),
-        riskLevel: m.danger_warning || 'LOW',
-        tierRequired: m.tier_requirement ?? m.tier_minimum ?? 1,
-        ratingRequired: m.rating_requirement || 0,
-        timeLimit: m.time_limit_minutes,
-        baseCredits: m.base_credits || m.effective_credits, // Use effective if available
-        baseXp: m.base_xp || m.effective_xp,
-        baseReputation: 0,
-      })));
-
-      setTierInfo(response.currentTier, response.canAcceptNew ? 1 : 0);
+      setAvailableMissions((await missionService.getAvailable()).missions);
     } catch (err) {
       setMissionError(err instanceof Error ? err.message : 'Failed to load missions');
     } finally {
@@ -71,57 +63,15 @@ export function useMissionData() {
     }
   }, [characterId]);
 
-  /**
-   * Load active mission (if any)
-   */
   const loadActive = useCallback(async () => {
     if (!characterId) return;
-
     setLoadingActive(true);
-
     try {
-      const response = await missionService.getActive();
-
-      if (response.mission) {
-        const { instance, definition, checkpoints, progress } = response.mission;
-
-        // Transform to store's ActiveMission format
-        setActiveMission({
-          instance: {
-            id: instance.id,
-            missionId: definition.id,
-            characterId: characterId,
-            status: instance.status as any,
-            startedAt: instance.startedAt,
-            expiresAt: instance.expiresAt,
-            completedAt: instance.completedAt,
-          },
-          definition: {
-            id: definition.id,
-            title: definition.name,
-            description: definition.description || '',
-            missionType: definition.type,
-            difficulty: definition.difficulty,
-            tierRequired: definition.tierRequired,
-            ratingRequired: definition.ratingRequired || 0,
-            timeLimit: definition.timeLimit,
-            baseCredits: definition.baseCredits,
-            baseXp: definition.baseXp,
-            baseReputation: definition.baseReputation || 0,
-            riskLevel: definition.riskLevel,
-          },
-          checkpoints: checkpoints.map((cp) => ({
-            id: cp.id,
-            name: cp.name,
-            description: cp.description,
-            sequenceOrder: cp.sequenceOrder,
-            isCompleted: cp.isCompleted,
-            completedAt: cp.completedAt,
-          })),
-          progress: progress || 0,
-        });
-      } else {
-        setActiveMission(null);
+      const { mission, expired } = await missionService.getActive();
+      setActiveMission(mission);
+      if (expired) {
+        toast.warning('You ran out of time. The mission failed and your rating dropped.');
+        await refreshCharacter(characterId);
       }
     } catch (err) {
       console.error('Failed to load active mission:', err);
@@ -130,182 +80,94 @@ export function useMissionData() {
     }
   }, [characterId]);
 
-  /**
-   * Accept a mission
-   */
-  const acceptMission = useCallback(async (missionId: string) => {
-    if (!characterId) return false;
-
-    try {
-      const response = await missionService.accept(missionId);
-
-      // Remove from available list
-      removeMissionFromAvailable(missionId);
-
-      // Set as active mission in store format
-      setActiveMission({
-        instance: {
-          id: response.instance.id,
-          missionId: response.mission.id,
-          characterId: characterId,
-          status: response.instance.status as any,
-          startedAt: response.instance.startedAt,
-          expiresAt: response.instance.expiresAt,
-        },
-        definition: {
-          id: response.mission.id,
-          title: response.mission.name,
-          description: response.mission.description || '',
-          missionType: response.mission.type,
-          difficulty: response.mission.difficulty,
-          tierRequired: response.mission.tierRequired,
-          ratingRequired: response.mission.ratingRequired || 0,
-          timeLimit: response.mission.timeLimit,
-          baseCredits: response.mission.baseCredits,
-          baseXp: response.mission.baseXp,
-          baseReputation: response.mission.baseReputation || 0,
-          riskLevel: response.mission.riskLevel,
-        },
-        checkpoints: [],
-        progress: 0,
-      });
-
-      toast.success(response.message || 'Mission accepted!');
-      return true;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to accept mission');
-      return false;
-    }
-  }, [characterId]);
-
-  /**
-   * Take an action during active mission
-   */
-  const takeAction = useCallback(async (
-    actionType: MissionActionType,
-    parameters?: Record<string, unknown>
-  ) => {
-    const mission = activeMission.value;
-    if (!mission) {
-      toast.error('No active mission');
-      return null;
-    }
-
-    try {
-      const response = await missionService.action(mission.instance.id, {
-        actionType,
-        parameters,
-      });
-
-      // Update checkpoints if provided
-      if (response.checkpointUpdates) {
-        setActiveMission({
-          ...mission,
-          checkpoints: response.checkpointUpdates.map((cp) => ({
-            id: cp.id,
-            name: cp.name,
-            description: cp.description,
-            sequenceOrder: cp.sequenceOrder,
-            isCompleted: cp.isCompleted,
-            completedAt: cp.completedAt,
-          })),
-        });
-      }
-
-      // Handle combat redirect
-      if (response.result.outcome === 'COMBAT_STARTED' && response.result.details?.combatId) {
-        setLocation(`/combat/${response.result.details.combatId}`);
-      }
-
-      return response;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Action failed');
-      return null;
-    }
-  }, [setLocation]);
-
-  /**
-   * Complete the active mission
-   */
-  const completeMission = useCallback(async (
-    outcome: 'SUCCESS' | 'PARTIAL' | 'FAILURE',
-    customerRating?: number
-  ) => {
-    const mission = activeMission.value;
-    if (!mission) {
-      toast.error('No active mission');
-      return null;
-    }
-
-    try {
-      const response = await missionService.complete(mission.instance.id, {
-        outcome,
-        customerRating,
-      });
-
-      // Clear active mission
-      setActiveMission(null);
-
-      // Show rewards toast
-      if (outcome === 'SUCCESS') {
-        toast.success(
-          `Mission complete! +${response.rewards.credits}₡ +${response.rewards.xp}XP`
-        );
-      } else {
-        toast.info('Mission ended.');
-      }
-
-      // Refresh available missions
-      loadAvailable();
-
-      return response;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to complete mission');
-      return null;
-    }
-  }, [loadAvailable]);
-
-  /**
-   * Abandon the active mission
-   */
-  const abandonMission = useCallback(async () => {
-    const mission = activeMission.value;
-    if (!mission) {
-      toast.error('No active mission');
-      return false;
-    }
-
-    try {
-      const response = await missionService.abandon(mission.instance.id);
-
-      // Clear active mission
-      setActiveMission(null);
-
-      toast.warning(response.message);
-
-      // Refresh available missions
-      loadAvailable();
-
-      return true;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to abandon mission');
-      return false;
-    }
-  }, [loadAvailable]);
-
-  /**
-   * Load all mission data
-   */
+  /** Active first: loading it closes an overdue mission and reports that once. */
   const loadAll = useCallback(async () => {
-    await Promise.all([loadAvailable(), loadActive()]);
+    await loadActive();
+    await loadAvailable();
   }, [loadAvailable, loadActive]);
 
-  /**
-   * Refresh mission data
-   */
-  const refresh = useCallback(() => {
-    loadAll();
-  }, [loadAll]);
+  /** Run one request at a time and report its failure. */
+  const run = useCallback(
+    async <T>(action: () => Promise<T>, failure: string): Promise<T | null> => {
+      if (isBusy.value) return null;
+      isBusy.value = true;
+      try {
+        return await action();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : failure);
+        // The server's view of the mission differs from ours: reload it
+        if (
+          err instanceof ApiError &&
+          ['TIME_EXPIRED', 'MISSION_NOT_ACTIVE', 'MISSION_ACTIVE'].includes(err.code)
+        ) {
+          await loadAll();
+          if (characterId) await refreshCharacter(characterId);
+        }
+        return null;
+      } finally {
+        isBusy.value = false;
+      }
+    },
+    [characterId, loadAll]
+  );
+
+  const acceptMission = useCallback(
+    async (missionId: string) => {
+      const accepted = await run(() => missionService.accept(missionId), 'Failed to accept mission');
+      if (!accepted) return false;
+      lastPayout.value = null;
+      setActiveMission(accepted.mission);
+      toast.success(accepted.message);
+      return true;
+    },
+    [run]
+  );
+
+  /** Attempt a step of the active mission. */
+  const attemptStep = useCallback(
+    async (step: MissionCheckpoint) => {
+      const mission = activeMission.value;
+      if (!mission) return;
+      const response = await run(
+        () => missionService.action(mission.instance.id, toAction(step)),
+        'Action failed'
+      );
+      if (!response) return;
+      setActiveMission({
+        ...mission,
+        checkpoints: response.checkpoints,
+        cargoCondition: response.cargoCondition,
+      });
+      lastStepResult.value = { step: step.name, ...response.result };
+    },
+    [run]
+  );
+
+  const completeMission = useCallback(async () => {
+    const mission = activeMission.value;
+    if (!mission || !characterId) return;
+    const response = await run(
+      () => missionService.complete(mission.instance.id, { outcome: 'SUCCESS' }),
+      'Failed to complete mission'
+    );
+    if (!response) return;
+    setActiveMission(null);
+    lastPayout.value = { title: mission.definition.title, ...response.rewards };
+    await Promise.all([refreshCharacter(characterId), loadAvailable()]);
+  }, [characterId, run, loadAvailable]);
+
+  const abandonMission = useCallback(async () => {
+    const mission = activeMission.value;
+    if (!mission || !characterId) return;
+    const response = await run(
+      () => missionService.abandon(mission.instance.id),
+      'Failed to abandon mission'
+    );
+    if (!response) return;
+    setActiveMission(null);
+    toast.warning(response.message);
+    await Promise.all([refreshCharacter(characterId), loadAvailable()]);
+  }, [characterId, run, loadAvailable]);
 
   // Auto-load on mount if character is selected
   useEffect(() => {
@@ -315,34 +177,16 @@ export function useMissionData() {
   }, [characterId, loadAll]);
 
   return {
-    // State
-    availableMissions: availableMissions.value,
-    filteredMissions: filteredMissions.value,
-    activeMission: activeMission.value,
-    hasActiveMission: hasActiveMission.value,
-    progress: activeMissionProgress.value,
-    timeRemaining: timeRemaining.value,
     isLoading: isLoadingMissions.value || isLoadingActive.value,
+    isBusy: isBusy.value,
     error: missionError.value,
-    // Actions
-    loadAvailable,
+    refresh: loadAll,
     loadActive,
-    loadAll,
-    refresh,
     acceptMission,
-    takeAction,
+    attemptStep,
     completeMission,
     abandonMission,
   };
 }
 
 export default useMissionData;
-
-function mapDifficulty(rating: number): string {
-  if (rating <= 2) return 'TRIVIAL';
-  if (rating <= 4) return 'EASY';
-  if (rating <= 6) return 'MEDIUM';
-  if (rating <= 8) return 'HARD';
-  return 'EXTREME';
-}
-

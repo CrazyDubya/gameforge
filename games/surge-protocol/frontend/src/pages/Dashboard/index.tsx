@@ -8,11 +8,12 @@ import { useLocation } from 'wouter-preact';
 import { Card, Badge, Skeleton } from '@components/ui';
 import {
   CharacterStatus,
+  CurrentMission,
   MissionCard,
   AlgorithmPanel,
   QuickActions,
 } from '@components/game';
-import type { Character, Mission, AlgorithmMessage } from '@/types';
+import type { Character, AlgorithmMessage } from '@/types';
 import type { QuickAction } from '@components/game';
 import { useCharacterData, useMissionData } from '@/hooks';
 import {
@@ -20,9 +21,11 @@ import {
   healthPercent,
   humanityPercent,
   totalCredits,
+  xpToNextTier,
   attributes,
 } from '@/stores/characterStore';
 import { availableMissions, activeMission, canAcceptNew } from '@/stores/missionStore';
+import { toMission } from '@/utils/missions';
 import styles from './Dashboard.module.css';
 
 export function Dashboard() {
@@ -55,7 +58,7 @@ export function Dashboard() {
         },
         xp: {
           current: character.value.currentXp || 0,
-          toNextLevel: character.value.currentTier * 1000, // Placeholder
+          toNextLevel: xpToNextTier.value,
         },
         credits: totalCredits.value,
         reputation: {
@@ -68,37 +71,7 @@ export function Dashboard() {
       }
     : null;
 
-  // Transform active mission to component format (using nested structure)
-  const activeMissionData: Mission | null = activeMission.value
-    ? {
-        id: activeMission.value.instance.id,
-        title: activeMission.value.definition.title,
-        description: activeMission.value.definition.description || '',
-        type: activeMission.value.definition.missionType.toLowerCase() as Mission['type'],
-        difficulty: activeMission.value.definition.difficulty.toLowerCase() as Mission['difficulty'],
-        status: 'active',
-        reward: {
-          credits: activeMission.value.definition.baseCredits || 0,
-          xp: activeMission.value.definition.baseXp || 0,
-        },
-        timeLimit: activeMission.value.definition.timeLimit,
-      }
-    : null;
-
-  // Transform available missions to component format (using store types)
-  const availableMissionData: Mission[] = availableMissions.value.slice(0, 3).map((m) => ({
-    id: m.id,
-    title: m.title,
-    description: m.description || '',
-    type: m.missionType.toLowerCase() as Mission['type'],
-    difficulty: m.difficulty.toLowerCase() as Mission['difficulty'],
-    status: 'available',
-    reward: {
-      credits: m.baseCredits,
-      xp: m.baseXp,
-      reputation: m.baseReputation,
-    },
-  }));
+  const availableMissionData = availableMissions.value.slice(0, 3).map(toMission);
 
   // Algorithm messages (placeholder - would come from WebSocket/API)
   const algorithmMessages: AlgorithmMessage[] = [
@@ -159,10 +132,6 @@ export function Dashboard() {
     await acceptMission(missionId);
   };
 
-  const handleDeclineMission = (_missionId: string) => {
-    // No action needed - just don't accept
-  };
-
   // Show loading state
   if (isLoadingCharacter && !characterData) {
     return (
@@ -200,30 +169,7 @@ export function Dashboard() {
       {/* Center Column: Active Mission & Available Missions */}
       <div class={styles.centerColumn}>
         {/* Active Mission */}
-        <section class={styles.section}>
-          <h2 class={styles.sectionTitle}>
-            {activeMissionData ? (
-              <>
-                <Badge variant="success" size="xs" pulse>Active</Badge>
-                Current Mission
-              </>
-            ) : (
-              'No Active Mission'
-            )}
-          </h2>
-          {activeMissionData ? (
-            <MissionCard
-              mission={activeMissionData}
-              onView={() => navigate(`/missions/active`)}
-            />
-          ) : (
-            <Card variant="outlined" padding="lg">
-              <p class={styles.noMission}>
-                No active mission. Browse available jobs to get started.
-              </p>
-            </Card>
-          )}
-        </section>
+        <CurrentMission />
 
         {/* Available Missions */}
         <section class={styles.section}>
@@ -242,8 +188,7 @@ export function Dashboard() {
                 <MissionCard
                   key={mission.id}
                   mission={mission}
-                  onAccept={canAcceptNew.value && !activeMissionData ? () => handleAcceptMission(mission.id) : undefined}
-                  onDecline={() => handleDeclineMission(mission.id)}
+                  onAccept={canAcceptNew.value ? () => handleAcceptMission(mission.id) : undefined}
                 />
               ))}
               {availableMissions.value.length > 3 && (
@@ -286,7 +231,7 @@ export function Dashboard() {
             />
             <StatItem
               label="Credits"
-              value={`₡${totalCredits.value.toLocaleString()}`}
+              value={`¥${totalCredits.value.toLocaleString()}`}
             />
             <StatItem
               label="Rating"
@@ -304,10 +249,10 @@ export function Dashboard() {
               text="Logged in to carrier network"
               time="Just now"
             />
-            {activeMissionData && (
+            {activeMission.value && (
               <ActivityItem
                 icon="▶"
-                text={`Mission active: ${activeMissionData.title}`}
+                text={`Mission active: ${activeMission.value.definition.title}`}
                 time="Active"
                 variant="highlight"
               />
@@ -334,9 +279,9 @@ function transformAttributes(): Character['attributes'] {
     const mapping: Record<string, keyof Character['attributes']> = {
       AGI: 'reflex',
       INT: 'tech',
-      CHA: 'cool',
-      STR: 'body',
-      WIL: 'empathy',
+      PRE: 'cool',
+      PWR: 'body',
+      EMP: 'empathy',
     };
     if (mapping[attr.code]) {
       result[mapping[attr.code]] = attr.value;

@@ -498,6 +498,7 @@ CREATE TABLE IF NOT EXISTS characters (
     home_location_id TEXT,
 
     -- Status
+    active_vehicle_id TEXT REFERENCES character_vehicles(id),
     is_active INTEGER DEFAULT 1, -- BOOLEAN
     is_dead INTEGER DEFAULT 0, -- BOOLEAN
     death_timestamp TEXT,
@@ -2162,6 +2163,7 @@ CREATE TABLE IF NOT EXISTS mission_definitions (
     required_skills TEXT, -- JSON
     required_equipment TEXT, -- JSON
     required_vehicle_class TEXT REFERENCES enum_vehicle_class(value),
+    distance_km REAL DEFAULT NULL,
     required_reputation TEXT, -- JSON
     prerequisite_missions TEXT, -- JSON
 
@@ -2301,6 +2303,10 @@ CREATE TABLE IF NOT EXISTS character_missions (
     current_objective_id TEXT REFERENCES mission_objectives(id),
 
     -- Location
+    started_at TEXT,
+    time_limit_minutes INTEGER,
+    current_state TEXT, -- JSON
+    customer_rating INTEGER,
     actual_origin_id TEXT REFERENCES locations(id),
     actual_destination_id TEXT REFERENCES locations(id),
     current_waypoint_index INTEGER DEFAULT 0,
@@ -5034,3 +5040,552 @@ INSERT OR IGNORE INTO condition_definitions (id, code, name, condition_type, sev
 ('cond-panicked', 'PANICKED', 'Panicked', 'MENTAL', 3, 0, 15),
 ('cond-enraged', 'ENRAGED', 'Enraged', 'MENTAL', 2, 0, 20),
 ('cond-withdrawal', 'WITHDRAWAL', 'Withdrawal', 'ADDICTION', 3, 0, 3600);
+
+-- Algorithm Tables
+-- Manages Algorithm messages, responses, standing, and directives
+
+-- Algorithm messages sent to characters
+CREATE TABLE IF NOT EXISTS algorithm_messages (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  tone TEXT NOT NULL CHECK (tone IN ('neutral', 'approving', 'disappointed', 'urgent', 'cryptic', 'threatening')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  acknowledged INTEGER NOT NULL DEFAULT 0,
+  acknowledged_at TEXT,
+  response_variant TEXT CHECK (response_variant IN ('compliant', 'questioning', 'defiant', 'silent')),
+  response_text TEXT,
+  source TEXT NOT NULL DEFAULT 'system',
+  metadata TEXT DEFAULT '{}'
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_messages_character ON algorithm_messages(character_id);
+CREATE INDEX IF NOT EXISTS idx_algorithm_messages_unack ON algorithm_messages(character_id, acknowledged) WHERE acknowledged = 0;
+
+-- Character's standing with the Algorithm
+CREATE TABLE IF NOT EXISTS algorithm_standing (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  algorithm_rep INTEGER NOT NULL DEFAULT 50,
+  trust_level INTEGER NOT NULL DEFAULT 1,
+  compliance_rate REAL NOT NULL DEFAULT 50.0,
+  total_messages INTEGER NOT NULL DEFAULT 0,
+  days_connected INTEGER NOT NULL DEFAULT 1,
+  last_interaction TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Algorithm reputation changes log
+CREATE TABLE IF NOT EXISTS algorithm_rep_changes (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_rep_changes_character ON algorithm_rep_changes(character_id);
+
+-- Algorithm directives (objectives/commands)
+CREATE TABLE IF NOT EXISTS algorithm_directives (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 0,
+  completed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT,
+  completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_directives_character ON algorithm_directives(character_id);
+CREATE INDEX IF NOT EXISTS idx_algorithm_directives_active ON algorithm_directives(character_id, completed, expires_at);
+
+-- Insert initial welcome message for new characters (trigger handled by application)
+
+-- Accounts and faction wars
+-- Both tables are queried by the API but were never created by a migration.
+
+-- Login accounts (src/api/auth, src/middleware/admin.ts).
+-- characters.player_id holds users.id.
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  display_name TEXT,
+  role TEXT NOT NULL DEFAULT 'USER',
+  is_active INTEGER NOT NULL DEFAULT 1, -- BOOLEAN
+  last_login TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Wars between factions (src/api/faction)
+CREATE TABLE IF NOT EXISTS faction_wars (
+  id TEXT PRIMARY KEY,
+  attacker_faction_id TEXT NOT NULL REFERENCES factions(id),
+  defender_faction_id TEXT NOT NULL REFERENCES factions(id),
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  attacker_score INTEGER NOT NULL DEFAULT 0,
+  defender_score INTEGER NOT NULL DEFAULT 0,
+  winner_faction_id TEXT REFERENCES factions(id),
+  durable_object_id TEXT,
+  started_at TEXT DEFAULT (datetime('now')),
+  ends_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_faction_wars_status ON faction_wars(status);
+
+-- ============================================
+-- VEHICLE DEFINITIONS SEED DATA
+-- ============================================
+
+-- Delivery-focused vehicles for a courier game
+
+-- BIKES (Tier 1 - Starting vehicles)
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_bike_courier', 'COURIER_BIKE', 'OmniDeliver Courier Bike', 'OmniDeliver', 2087,
+    'Standard-issue electric bicycle for new couriers. Reliable but basic.',
+    'BIKE', 'ELECTRIC_BICYCLE', 'SMALL', 'COMMON',
+    35, 8.0, 70, 60, 20,
+    30, 0,
+    1, 15, 25, 0,
+    'ELECTRIC', 20.0, 0.02, 1000, 2.0,
+    1, 0, 500, 10, 5,
+    0, 1, 0
+),
+(
+    'veh_bike_speed', 'VELOCITY_SPRINT', 'Velocity Sprint', 'Dynamo', 2086,
+    'Lightweight racing e-bike. Fast but fragile with minimal cargo space.',
+    'BIKE', 'RACING_BICYCLE', 'SMALL', 'UNCOMMON',
+    55, 5.0, 80, 70, 10,
+    20, 0,
+    1, 8, 12, 0,
+    'ELECTRIC', 15.0, 0.03, 500, 1.5,
+    1, 0, 2500, 25, 15,
+    1, 1, 0
+),
+(
+    'veh_bike_cargo', 'MULE_HAULER', 'Mule Hauler', 'WorkHorse', 2085,
+    'Heavy-duty cargo bike with extended rear rack. Slow but carries more.',
+    'BIKE', 'CARGO_BICYCLE', 'MEDIUM', 'COMMON',
+    25, 12.0, 50, 50, 15,
+    40, 0,
+    1, 50, 80, 0,
+    'ELECTRIC', 30.0, 0.04, 750, 3.0,
+    1, 0, 1500, 15, 10,
+    0, 1, 0
+);
+
+-- MOTORCYCLES (Tier 2)
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_moto_standard', 'STREET_RUNNER', 'Street Runner 400e', 'Yaiba', 2087,
+    'Reliable electric motorcycle. Good balance of speed and cargo.',
+    'MOTORCYCLE', 'ELECTRIC_MOTORCYCLE', 'MEDIUM', 'COMMON',
+    140, 4.5, 75, 70, 25,
+    60, 2,
+    2, 25, 40, 0,
+    'ELECTRIC', 40.0, 0.05, 800, 1.0,
+    2, 1, 8000, 80, 40,
+    1, 1, 0
+),
+(
+    'veh_moto_sport', 'KUSANAGI_CT3X', 'Kusanagi CT-3X', 'Yaiba', 2087,
+    'High-performance sport bike. Incredible speed, minimal cargo.',
+    'MOTORCYCLE', 'SPORT_MOTORCYCLE', 'MEDIUM', 'RARE',
+    220, 2.8, 85, 80, 15,
+    50, 1,
+    2, 10, 15, 0,
+    'ELECTRIC', 35.0, 0.08, 440, 0.5,
+    3, 2, 25000, 250, 100,
+    2, 1, 1
+),
+(
+    'veh_moto_touring', 'ROAD_KING', 'Road King Tourer', 'Brennan', 2086,
+    'Comfortable touring motorcycle with large saddlebags.',
+    'MOTORCYCLE', 'TOURING_MOTORCYCLE', 'MEDIUM', 'UNCOMMON',
+    160, 5.5, 65, 65, 30,
+    80, 3,
+    2, 60, 100, 0,
+    'HYBRID', 50.0, 0.06, 830, 1.5,
+    2, 1, 15000, 150, 75,
+    1, 1, 0
+);
+
+-- SCOOTERS (Tier 1-2)
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_scooter_basic', 'ZIP_50', 'Zip 50', 'MicroMoto', 2087,
+    'Compact electric scooter. Perfect for quick urban deliveries.',
+    'SCOOTER', 'ELECTRIC_SCOOTER', 'SMALL', 'COMMON',
+    50, 7.0, 80, 65, 5,
+    25, 0,
+    1, 20, 35, 0,
+    'ELECTRIC', 15.0, 0.02, 750, 1.0,
+    1, 0, 2000, 20, 10,
+    1, 1, 0
+),
+(
+    'veh_scooter_cargo', 'PORTER_MAX', 'Porter Max', 'WorkHorse', 2086,
+    'Three-wheeled cargo scooter with large front container.',
+    'SCOOTER', 'CARGO_SCOOTER', 'MEDIUM', 'UNCOMMON',
+    45, 9.0, 60, 55, 10,
+    45, 1,
+    1, 80, 150, 0,
+    'ELECTRIC', 25.0, 0.04, 625, 2.0,
+    2, 0, 5500, 55, 30,
+    1, 1, 0
+);
+
+-- CARS (Tier 3-4)
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_car_compact', 'THORTON_COLBY', 'Thorton Colby CX', 'Thorton', 2087,
+    'Compact hatchback with surprising cargo space. Economical choice.',
+    'CAR', 'COMPACT_CAR', 'MEDIUM', 'COMMON',
+    160, 8.0, 60, 60, 20,
+    100, 3,
+    4, 150, 350, 500,
+    'ELECTRIC', 60.0, 0.08, 750, 1.0,
+    3, 1, 18000, 180, 90,
+    2, 1, 0
+),
+(
+    'veh_car_sedan', 'ARCHER_QUARTZ', 'Archer Quartz', 'Archer', 2087,
+    'Mid-size sedan with excellent comfort and moderate cargo.',
+    'CAR', 'SEDAN', 'MEDIUM', 'UNCOMMON',
+    200, 6.0, 65, 70, 15,
+    120, 4,
+    5, 200, 500, 750,
+    'ELECTRIC', 80.0, 0.10, 800, 1.5,
+    3, 1, 35000, 350, 175,
+    3, 1, 0
+),
+(
+    'veh_car_muscle', 'QUADRA_TYPE66', 'Quadra Type-66', 'Quadra', 2085,
+    'Classic muscle car design with modern tech. Fast and loud.',
+    'CAR', 'MUSCLE_CAR', 'MEDIUM', 'RARE',
+    280, 3.5, 55, 65, 10,
+    140, 5,
+    2, 80, 200, 500,
+    'HYBRID', 70.0, 0.15, 470, 0.5,
+    4, 2, 75000, 750, 400,
+    2, 1, 0
+),
+(
+    'veh_car_sports', 'RAYFIELD_CALIBURN', 'Rayfield Caliburn', 'Rayfield', 2087,
+    'Hypercar performance in a sleek package. Status symbol.',
+    'CAR', 'SPORTS_CAR', 'MEDIUM', 'LEGENDARY',
+    350, 2.2, 90, 95, 5,
+    80, 2,
+    2, 30, 80, 0,
+    'ELECTRIC', 50.0, 0.20, 250, 0.3,
+    5, 3, 250000, 2500, 1500,
+    4, 1, 1
+);
+
+-- VANS (Tier 2-4) - Key for delivery gameplay
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_van_small', 'THORTON_GALENA', 'Thorton Galena', 'Thorton', 2086,
+    'Compact cargo van. The workhorse of urban delivery.',
+    'VAN', 'CARGO_VAN', 'LARGE', 'COMMON',
+    130, 10.0, 50, 55, 25,
+    150, 4,
+    2, 500, 2000, 1000,
+    'ELECTRIC', 100.0, 0.12, 830, 2.0,
+    2, 1, 25000, 250, 125,
+    2, 1, 0
+),
+(
+    'veh_van_medium', 'VILLEFORT_COLUMBUS', 'Villefort Columbus', 'Villefort', 2087,
+    'Mid-size delivery van with climate control cargo bay.',
+    'VAN', 'DELIVERY_VAN', 'LARGE', 'UNCOMMON',
+    140, 9.0, 55, 60, 20,
+    180, 5,
+    3, 800, 4000, 1500,
+    'HYBRID', 120.0, 0.14, 860, 2.5,
+    3, 1, 45000, 450, 225,
+    3, 1, 0
+),
+(
+    'veh_van_armored', 'MILITECH_BEHEMOTH', 'Militech Behemoth', 'Militech', 2086,
+    'Armored cargo van for high-value deliveries. Built like a tank.',
+    'VAN', 'ARMORED_VAN', 'LARGE', 'RARE',
+    120, 12.0, 40, 50, 35,
+    300, 15,
+    4, 600, 3000, 2000,
+    'HYBRID', 150.0, 0.20, 750, 3.0,
+    4, 2, 120000, 1200, 600,
+    2, 1, 0
+);
+
+-- TRUCKS (Tier 4-5) - Heavy cargo
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_truck_pickup', 'THORTON_MACKINAW', 'Thorton Mackinaw', 'Thorton', 2086,
+    'Rugged pickup truck. Great for oversized cargo.',
+    'TRUCK', 'PICKUP_TRUCK', 'LARGE', 'COMMON',
+    150, 8.0, 45, 50, 60,
+    200, 6,
+    4, 1000, 2500, 3000,
+    'HYBRID', 100.0, 0.18, 555, 2.0,
+    3, 1, 40000, 400, 200,
+    2, 1, 0
+),
+(
+    'veh_truck_box', 'KAUKAZ_BRATSK', 'Kaukaz Bratsk', 'Kaukaz', 2085,
+    'Box truck for large deliveries. The backbone of logistics.',
+    'TRUCK', 'BOX_TRUCK', 'XLARGE', 'UNCOMMON',
+    100, 15.0, 35, 40, 40,
+    250, 8,
+    3, 2000, 15000, 5000,
+    'DIESEL', 200.0, 0.25, 800, 0.0,
+    4, 2, 80000, 800, 400,
+    2, 1, 0
+),
+(
+    'veh_truck_semi', 'KAUKAZ_ZEYA', 'Kaukaz Zeya', 'Kaukaz', 2084,
+    'Semi-truck for massive cargo hauls. Requires special license.',
+    'TRUCK', 'SEMI_TRUCK', 'XLARGE', 'RARE',
+    120, 20.0, 25, 35, 30,
+    400, 10,
+    2, 5000, 50000, 20000,
+    'DIESEL', 400.0, 0.35, 1140, 0.0,
+    5, 3, 200000, 2000, 1000,
+    2, 1, 0
+);
+
+-- SUVs (Tier 3-4) - All-terrain capability
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_suv_standard', 'VILLEFORT_ALVARADO', 'Villefort Alvarado', 'Villefort', 2087,
+    'Versatile SUV with all-terrain capability. Luxury meets utility.',
+    'SUV', 'CROSSOVER_SUV', 'LARGE', 'UNCOMMON',
+    180, 7.0, 55, 60, 50,
+    160, 6,
+    5, 400, 1200, 2000,
+    'HYBRID', 90.0, 0.14, 640, 1.5,
+    3, 1, 55000, 550, 275,
+    3, 1, 0
+),
+(
+    'veh_suv_tactical', 'MILITECH_WYVERN', 'Militech Wyvern', 'Militech', 2086,
+    'Tactical SUV with military-grade armor. For hostile deliveries.',
+    'SUV', 'TACTICAL_SUV', 'LARGE', 'EPIC',
+    160, 8.0, 50, 55, 70,
+    280, 18,
+    6, 350, 1000, 3000,
+    'HYBRID', 120.0, 0.18, 670, 2.0,
+    4, 2, 150000, 1500, 750,
+    2, 1, 0
+);
+
+-- QUADCOPTER (Tier 4+) - Aerial delivery
+INSERT OR IGNORE INTO vehicle_definitions (
+    id, code, name, manufacturer, model_year, description,
+    vehicle_class, vehicle_type, size_category, rarity,
+    top_speed_kmh, acceleration_0_100_seconds, handling_rating, braking_rating, offroad_capability,
+    max_hull_points, armor_rating,
+    passenger_capacity, cargo_capacity_kg, cargo_volume_liters, towing_capacity_kg,
+    power_source, fuel_capacity, fuel_consumption_per_km, range_km, recharge_time_hours,
+    required_tier, required_skill_level, base_price, insurance_cost_monthly, maintenance_cost_monthly,
+    autopilot_level, network_connected, stealth_capable
+) VALUES
+(
+    'veh_quad_cargo', 'AV_SURVEYOR', 'AV Surveyor', 'Zetatech', 2087,
+    'Cargo quadcopter for aerial delivery. Bypasses traffic.',
+    'QUADCOPTER', 'CARGO_DRONE', 'MEDIUM', 'RARE',
+    200, 3.0, 80, 90, 100,
+    60, 2,
+    0, 100, 200, 0,
+    'ELECTRIC', 50.0, 0.10, 500, 1.0,
+    4, 2, 100000, 1000, 500,
+    4, 1, 1
+),
+(
+    'veh_quad_passenger', 'DELAMAIN_EXCELSIOR', 'Delamain Excelsior', 'Delamain', 2087,
+    'Autonomous air taxi. Premium transport solution.',
+    'QUADCOPTER', 'AIR_TAXI', 'LARGE', 'LEGENDARY',
+    250, 2.5, 85, 85, 100,
+    100, 5,
+    4, 150, 400, 0,
+    'ELECTRIC', 80.0, 0.15, 530, 0.5,
+    5, 3, 500000, 5000, 2500,
+    5, 1, 1
+);
+
+-- Create index for vehicle catalog queries
+CREATE INDEX IF NOT EXISTS idx_vehicle_defs_class ON vehicle_definitions(vehicle_class);
+CREATE INDEX IF NOT EXISTS idx_vehicle_defs_tier ON vehicle_definitions(required_tier);
+CREATE INDEX IF NOT EXISTS idx_vehicle_defs_price ON vehicle_definitions(base_price);
+
+-- Character creation and playable missions
+--
+-- The mission API wrote to tables that no migration created. It now stores a
+-- run in character_missions (which saves, ratings and admin stats already read)
+-- and copies mission_objectives into mission_checkpoints when a run starts.
+
+-- Values the API accepts or writes that the lookup tables did not have
+INSERT OR IGNORE INTO enum_sex_type (value) VALUES ('NONBINARY'), ('SYNTHETIC'), ('UNKNOWN');
+INSERT OR IGNORE INTO enum_mission_status (value) VALUES ('COMPLETED');
+
+-- ============================================
+-- MISSION RUNS
+-- ============================================
+
+
+-- A character can only be on one mission at a time
+CREATE UNIQUE INDEX IF NOT EXISTS idx_char_missions_one_active
+    ON character_missions(character_id) WHERE status IN ('ACCEPTED', 'IN_PROGRESS');
+
+CREATE TABLE IF NOT EXISTS mission_checkpoints (
+    id TEXT PRIMARY KEY,
+    mission_instance_id TEXT NOT NULL REFERENCES character_missions(id) ON DELETE CASCADE,
+    sequence_order INTEGER NOT NULL DEFAULT 0,
+    checkpoint_type TEXT NOT NULL,
+    title TEXT,
+    description TEXT,
+    checkpoint_data TEXT, -- JSON
+    is_optional INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
+    is_completed INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mission_checkpoints_instance
+    ON mission_checkpoints(mission_instance_id, sequence_order);
+
+CREATE TABLE IF NOT EXISTS mission_log (
+    id TEXT PRIMARY KEY,
+    mission_instance_id TEXT NOT NULL REFERENCES character_missions(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    event_data TEXT, -- JSON
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_mission_log_instance ON mission_log(mission_instance_id);
+
+-- ============================================
+-- STARTER CONTENT
+-- ============================================
+
+INSERT OR IGNORE INTO skill_definitions (id, code, name, description, category, governing_attribute_id) VALUES
+('skill-driving', 'DRIVING', 'Driving', 'Handling a vehicle at speed.', 'VEHICLE', 'attr-vel'),
+('skill-stealth', 'STEALTH', 'Stealth', 'Moving without being seen.', 'MOVEMENT', 'attr-agi'),
+('skill-hacking', 'HACKING', 'Hacking', 'Getting past digital security.', 'HACKING', 'attr-int'),
+('skill-streetwise', 'STREETWISE', 'Streetwise', 'Reading and handling the street.', 'SOCIAL', 'attr-pre'),
+('skill-observation', 'OBSERVATION', 'Observation', 'Spotting trouble early.', 'SURVIVAL', 'attr-prc');
+
+INSERT OR IGNORE INTO mission_definitions
+    (id, code, name, description, briefing_text, mission_type, cargo_type, cargo_weight_kg, difficulty_rating, tier_requirement, is_repeatable, time_limit_minutes, distance_km, base_pay, xp_reward, rating_reward, failure_rating_penalty, damage_penalty_per_percent) VALUES
+('msn-noodles', 'NIGHT_SHIFT_NOODLES', 'Noodles for the Night Shift', 'Eleven bowls for a server farm crew. They tip on temperature.', 'Wong''s has the order boxed. Get it across the district while it steams.', 'DELIVERY_EXPRESS', 'FOOD_HOT', 4, 2, 1, 1, 25, 3, 60, 25, 0.02, 0.05, 0),
+('msn-signature', 'SIGNATURE_REQUIRED', 'Signature Required', 'A paper contract, because someone does not trust the network.', 'Hand it to the named recipient. Nobody else.', 'DELIVERY_STANDARD', 'DOCUMENT', 1, 2, 1, 1, 40, 5, 80, 30, 0.02, 0.05, 1),
+('msn-clinic', 'HOLLOWS_CLINIC', 'Medical Run to Hollows Clinic', 'Get critical supplies to a clinic in The Hollows before they spoil.', 'Glass vials. Mind the potholes.', 'DELIVERY_FRAGILE', 'MEDICAL_SUPPLIES', 6, 4, 1, 1, 45, 6, 120, 40, 0.03, 0.08, 1),
+('msn-deaddrop', 'PLATFORM_NINE', 'Dead Drop, Platform Nine', 'Leave a drive on a closed subway platform. Do not be seen.', 'Cameras sweep the platform. Time it.', 'DEAD_DROP', 'DATA_PHYSICAL', 1, 5, 2, 1, 45, 9, 220, 70, 0.03, 0.08, 1),
+('msn-contested', 'CONTESTED_BLOCK', 'Contested Block Courier', 'Two crews claim the same street. Your delivery is on it.', 'Talk your way through. They know the uniform.', 'DELIVERY_CONTESTED', 'PACKAGE_MEDIUM', 10, 6, 2, 1, 50, 10, 260, 80, 0.04, 0.1, 1),
+('msn-crate', 'UNMARKED_CRATE', 'Unmarked Crate, Sector 7', 'Collect a sealed crate from the docks. No questions asked.', 'Customs patrols the exits. Find the gap.', 'DELIVERY_COVERT', 'CONTRABAND', 14, 7, 3, 1, 50, 14, 480, 120, 0.05, 0.12, 3),
+('msn-tunnels', 'TUNNEL_HAZMAT', 'Hazmat Recovery, Old Tunnels', 'Retrieve contaminated samples from the abandoned subway.', 'The lockout is still live. So is whatever is in the jars.', 'DELIVERY_HAZMAT', 'BIOLOGICALS', 8, 8, 3, 1, 70, 16, 650, 160, 0.05, 0.12, 4);
+
+-- completion_conditions holds what each step needs: a destination, a target, or a skill check
+INSERT OR IGNORE INTO mission_objectives
+    (id, mission_definition_id, sequence_order, objective_type, title, description, completion_conditions) VALUES
+('obj-noodles-1', 'msn-noodles', 1, 'INTERACT', 'Pick up the order at Wong''s', 'Eleven bowls, still steaming.', '{"target":"order"}'),
+('obj-noodles-2', 'msn-noodles', 2, 'REACH_LOCATION', 'Ride to the server farm', 'Three kilometres, all traffic.', '{"destination":"server_farm"}'),
+('obj-noodles-3', 'msn-noodles', 3, 'INTERACT', 'Hand over the noodles', 'The shift lead is waiting at the loading door.', '{"target":"shift_lead"}'),
+
+('obj-signature-1', 'msn-signature', 1, 'INTERACT', 'Collect the contract', 'Sealed envelope, front desk.', '{"target":"contract"}'),
+('obj-signature-2', 'msn-signature', 2, 'REACH_LOCATION', 'Ride to Meridian Tower', 'Couriers use the side entrance.', '{"destination":"meridian_tower"}'),
+('obj-signature-3', 'msn-signature', 3, 'SKILL_CHECK', 'Pick out the real recipient', 'Two people claim to be the name on the envelope.', '{"skill":"OBSERVATION","difficulty":3}'),
+('obj-signature-4', 'msn-signature', 4, 'INTERACT', 'Get the signature', 'Ink, not a thumbprint.', '{"target":"recipient"}'),
+
+('obj-clinic-1', 'msn-clinic', 1, 'INTERACT', 'Pick up the medical supplies', 'Glass vials in a foam case.', '{"target":"supplies"}'),
+('obj-clinic-2', 'msn-clinic', 2, 'SKILL_CHECK', 'Keep the vials steady', 'The road into The Hollows is mostly holes.', '{"skill":"DRIVING","difficulty":4}'),
+('obj-clinic-3', 'msn-clinic', 3, 'REACH_LOCATION', 'Reach Hollows Clinic', 'Green cross, no sign.', '{"destination":"hollows_clinic"}'),
+('obj-clinic-4', 'msn-clinic', 4, 'INTERACT', 'Deliver to the clinic', 'The nurse checks every vial.', '{"target":"nurse"}'),
+
+('obj-deaddrop-1', 'msn-deaddrop', 1, 'INTERACT', 'Collect the drive', 'It is taped under a bench.', '{"target":"drive"}'),
+('obj-deaddrop-2', 'msn-deaddrop', 2, 'REACH_LOCATION', 'Get to Platform Nine', 'The gate has been open for years.', '{"destination":"platform_nine"}'),
+('obj-deaddrop-3', 'msn-deaddrop', 3, 'SKILL_CHECK', 'Slip past the cameras', 'They sweep every twelve seconds.', '{"skill":"STEALTH","difficulty":5}'),
+('obj-deaddrop-4', 'msn-deaddrop', 4, 'INTERACT', 'Leave the drive', 'Third locker. Walk away.', '{"target":"locker"}'),
+
+('obj-contested-1', 'msn-contested', 1, 'INTERACT', 'Pick up the parcel', 'Heavier than the label says.', '{"target":"parcel"}'),
+('obj-contested-2', 'msn-contested', 2, 'SKILL_CHECK', 'Talk past the lookouts', 'They want to know whose side you are on.', '{"skill":"STREETWISE","difficulty":5}'),
+('obj-contested-3', 'msn-contested', 3, 'REACH_LOCATION', 'Reach the corner shop', 'Keep to the middle of the road.', '{"destination":"corner_shop"}'),
+('obj-contested-4', 'msn-contested', 4, 'INTERACT', 'Deliver the parcel', 'The owner has the shutters half down.', '{"target":"shop_owner"}'),
+
+('obj-crate-1', 'msn-crate', 1, 'REACH_LOCATION', 'Get to the Sector 7 docks', 'Pier four, no lights.', '{"destination":"sector_7_docks"}'),
+('obj-crate-2', 'msn-crate', 2, 'INTERACT', 'Load the crate', 'Do not shake it.', '{"target":"crate"}'),
+('obj-crate-3', 'msn-crate', 3, 'SKILL_CHECK', 'Avoid the customs patrol', 'Two officers and a drone.', '{"skill":"STEALTH","difficulty":6}'),
+('obj-crate-4', 'msn-crate', 4, 'SKILL_CHECK', 'Lose the tail', 'That van has been behind you since the pier.', '{"skill":"DRIVING","difficulty":6}'),
+('obj-crate-5', 'msn-crate', 5, 'INTERACT', 'Hand over the crate', 'Cash is already moving.', '{"target":"buyer"}'),
+
+('obj-tunnels-1', 'msn-tunnels', 1, 'REACH_LOCATION', 'Enter the old tunnels', 'Service stairs behind the pump house.', '{"destination":"old_tunnels"}'),
+('obj-tunnels-2', 'msn-tunnels', 2, 'SKILL_CHECK', 'Bypass the lockout', 'Quarantine doors on forty-year-old firmware.', '{"skill":"HACKING","difficulty":6}'),
+('obj-tunnels-3', 'msn-tunnels', 3, 'INTERACT', 'Secure the samples', 'Count the jars twice.', '{"target":"samples"}'),
+('obj-tunnels-4', 'msn-tunnels', 4, 'SKILL_CHECK', 'Watch for leaks on the way out', 'One seal looks wrong.', '{"skill":"OBSERVATION","difficulty":6}'),
+('obj-tunnels-5', 'msn-tunnels', 5, 'INTERACT', 'Deliver to containment', 'They take the case with tongs.', '{"target":"containment"}');

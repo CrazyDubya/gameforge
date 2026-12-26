@@ -16,6 +16,7 @@ export {
   getCharacterByPlayer,
   getCharacterByHandle,
   createCharacter,
+  STARTING_CREDITS,
   updateCharacterLocation,
   updateCharacterHealth,
   updateCharacterHumanity,
@@ -30,7 +31,6 @@ export {
   getMission,
   getAvailableMissions,
   getActiveMission,
-  acceptMission,
   createMissionInstance,
   updateMissionStatus,
 

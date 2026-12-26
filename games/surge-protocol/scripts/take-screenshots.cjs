@@ -1,0 +1,201 @@
+/**
+ * Screenshots of the running app, using a real account on the local backend.
+ *
+ * Setup (from the repo root):
+ *   .dev.vars needs JWT_SECRET (any local value)
+ *   npm run db:migrate:local && npm run dev      # API on :8787
+ *   cd frontend && npm run dev                   # UI on :3000
+ *   node scripts/take-screenshots.cjs            # needs Playwright
+ *
+ * It resets the demo account (ghost@surge.test) in the LOCAL database, signs up
+ * and plays a first delivery through the UI, loads scripts/screenshot-fixtures.sql,
+ * then visits each page.
+ * Each page must show its expected text; otherwise the script exits with 1.
+ */
+
+const { execFileSync } = require('child_process');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const ROOT = path.join(__dirname, '..');
+const OUT = path.join(ROOT, 'screenshots');
+const UI = process.env.FRONTEND_URL || 'http://localhost:3000';
+const EMAIL = 'ghost@surge.test';
+const PASSWORD = 'local-demo-only';
+const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
+const MOBILE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+const results = [];
+
+function d1(...args) {
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'surge-protocol-db', '--local', ...args], {
+    cwd: ROOT,
+    stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, CI: '1' },
+  });
+}
+
+/** Wait for the expected text, then save the page. */
+async function shot(page, name, expected) {
+  let ok = true;
+  try {
+    await page.getByText(expected).filter({ visible: true }).first().waitFor({ timeout: 10000 });
+  } catch {
+    ok = false;
+  }
+  // The Algorithm terminal scrolls itself into view; a full-page capture would
+  // then draw the sticky header partway down the page.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(600); // let transitions settle
+  await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
+  const extra = (await page.evaluate(() => document.documentElement.scrollWidth)) - page.viewportSize().width;
+  results.push({ name, ok });
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: did not show ${expected}`}${extra > 0 ? ` (${extra}px too wide)` : ''}`);
+}
+
+/** Report failed API calls and page errors as they happen. */
+function watch(page) {
+  page.on('response', (r) => {
+    if (r.status() >= 400 && new URL(r.url()).pathname.startsWith('/api/')) {
+      console.log(`     HTTP ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
+    }
+  });
+  page.on('pageerror', (e) => console.log(`     page error: ${e.message}`));
+}
+
+async function login(browser, options) {
+  const page = await (await browser.newContext(options)).newPage();
+  page.setDefaultTimeout(10000);
+  watch(page);
+  await page.goto(`${UI}/login`);
+  await page.fill('#email', EMAIL);
+  await page.fill('#password', PASSWORD);
+  await page.click('button[type=submit]');
+  await page.waitForURL(`${UI}/`);
+  return page;
+}
+
+async function signUp(browser) {
+  const page = await (await browser.newContext(DESKTOP)).newPage();
+  page.setDefaultTimeout(10000);
+  watch(page);
+  await page.goto(`${UI}/login`);
+  await shot(page, 'app-login', 'Neural Link Authentication');
+  await page.goto(`${UI}/register`);
+  await shot(page, 'app-register', /confirm password/i);
+
+  await page.fill('#email', EMAIL);
+  await page.fill('#password', PASSWORD);
+  await page.fill('#confirmPassword', PASSWORD);
+  await page.click('button[type=submit]');
+  await shot(page, 'app-character-select-empty', 'No Characters Found');
+
+  await page.getByRole('button', { name: 'Create Character' }).click();
+  await page.getByPlaceholder('Your registered identity').fill('Marcus Chen');
+  await page.getByPlaceholder('What they call you on the street').fill('Ghost');
+  await page.getByPlaceholder('your_handle').fill('gh ost');
+  await page.getByLabel('Sex').selectOption('MALE');
+  await page.getByLabel('Age').fill('27');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await shot(page, 'app-character-create-1-identity-error', 'Use 3 to 20 letters');
+  await page.getByPlaceholder('your_handle').fill('ghost');
+  await shot(page, 'app-character-create-1-identity', 'Who are you in the eyes');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: /^Runner/ }).click();
+  await shot(page, 'app-character-create-2-attributes', 'Points Remaining');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await shot(page, 'app-character-create-3-confirm', 'Review your character');
+  await page.getByRole('button', { name: 'Create Character' }).click();
+  await shot(page, 'app-dashboard-new-courier', 'Hollows Clinic');
+
+  await firstDelivery(page);
+  d1('--file', path.join('scripts', 'screenshot-fixtures.sql'));
+
+  await page.goto(`${UI}/select-character`);
+  await shot(page, 'app-character-select', '@ghost');
+  await page.context().close();
+}
+
+/** Accept a mission, do every step, and get paid. */
+async function firstDelivery(page) {
+  await page.getByRole('link', { name: /missions/i }).first().click();
+  await page
+    .locator('div', { has: page.getByRole('heading', { name: 'Medical Run to Hollows Clinic' }) })
+    .filter({ has: page.getByRole('button', { name: 'Accept' }) })
+    .last()
+    .getByRole('button', { name: 'Accept' })
+    .click();
+  await page.getByText('Mission Active').waitFor();
+  await page.getByRole('button', { name: 'Do it' }).click();
+  await page.getByRole('button', { name: 'Attempt' }).waitFor();
+  await shot(page, 'app-mission-active', /% chance/);
+
+  // A failed check can be tried again, so keep going until every step is done
+  const collect = page.getByRole('button', { name: 'Collect Payment' });
+  const next = page.getByRole('button', { name: /^(Do it|Go|Attempt)$/ });
+  for (let i = 0; i < 30 && !(await collect.isVisible()); i++) {
+    await next.or(collect).first().waitFor();
+    if (await collect.isVisible()) break;
+    await Promise.all([page.waitForResponse(/\/action$/), next.click()]);
+    await page.waitForTimeout(100);
+  }
+  await shot(page, 'app-mission-ready', 'Collect Payment');
+  await collect.click();
+  await shot(page, 'app-mission-paid', 'Delivered');
+}
+
+async function desktop(browser) {
+  const page = await login(browser, DESKTOP);
+  const tab = (name) => page.locator('main, #app').getByRole('button', { name }).first().click();
+
+  await shot(page, 'app-dashboard', 'Contested Block Courier');
+  await page.goto(`${UI}/missions`);
+  await shot(page, 'app-missions', 'Medical Run to Hollows Clinic');
+  await page.goto(`${UI}/character`);
+  await shot(page, 'app-character', 'Velocity');
+  await tab(/^skills/i);
+  await shot(page, 'app-character-skills', 'Streetwise');
+  await tab(/^augment/i);
+  await shot(page, 'app-character-augmentations', /augment/i);
+  await tab(/^factions/i);
+  await shot(page, 'app-character-factions', "Courier's Union");
+  await page.goto(`${UI}/inventory`);
+  await shot(page, 'app-inventory', 'Lockpick Set');
+  await page.goto(`${UI}/factions`);
+  await shot(page, 'app-factions', 'Shadow Circuit');
+  await page.goto(`${UI}/algorithm`);
+  await shot(page, 'app-algorithm', /Both are data/);
+  await tab(/archive/i);
+  await shot(page, 'app-algorithm-history', /Forty-one deliveries/);
+  // The page cannot connect to the war WebSocket yet, so OFFLINE is its real state.
+  await page.goto(`${UI}/war`);
+  await shot(page, 'app-war-theater', /offline/i);
+  await page.context().close();
+}
+
+async function mobile(browser) {
+  const page = await login(browser, MOBILE);
+  await shot(page, 'mobile-dashboard', 'Contested Block Courier');
+  await page.goto(`${UI}/missions`);
+  await shot(page, 'mobile-missions', 'Medical Run to Hollows Clinic');
+  await page.goto(`${UI}/character`);
+  await shot(page, 'mobile-character', 'Velocity');
+  await page.context().close();
+}
+
+(async () => {
+  d1('--command', `DELETE FROM characters WHERE handle = 'ghost'; DELETE FROM users WHERE email = '${EMAIL}'`);
+  const browser = await chromium.launch();
+  try {
+    await signUp(browser);
+    await Promise.all([desktop(browser), mobile(browser)]);
+  } finally {
+    await browser.close();
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length} of ${results.length} pages showed the expected content`);
+  if (failed.length) process.exitCode = 1;
+})().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

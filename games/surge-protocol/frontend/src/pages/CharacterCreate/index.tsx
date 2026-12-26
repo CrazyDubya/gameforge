@@ -3,129 +3,112 @@
  * Multi-step character creation wizard
  */
 
-import { useState } from 'preact/hooks';
-import { useLocation } from 'wouter-preact';
+import { useEffect, useState } from 'preact/hooks';
+import { useLocation, Redirect } from 'wouter-preact';
 import { Button, Card } from '@components/ui';
-import { characterService } from '@/api/characterService';
-import type { CreateCharacterRequest } from '@/api/characterService';
+import { authService } from '@/api/authService';
+import { characterService, type CreationOptions } from '@/api/characterService';
+import { ApiError } from '@/api/client';
 import { isAuthenticated } from '@/stores/authStore';
 import styles from './CharacterCreate.module.css';
 
 type Step = 'identity' | 'attributes' | 'confirm';
 
-interface CharacterForm {
+interface Identity {
   legalName: string;
   streetName: string;
   handle: string;
-  sex: 'MALE' | 'FEMALE' | 'OTHER';
-  age: number;
-  attributes: {
-    STR: number;
-    AGI: number;
-    VIT: number;
-    INT: number;
-    PRC: number;
-    CHA: number;
-    WIL: number;
-    VEL: number;
-  };
+  sex: string;
+  age: string;
 }
 
-const INITIAL_FORM: CharacterForm = {
-  legalName: '',
-  streetName: '',
-  handle: '',
-  sex: 'OTHER',
-  age: 25,
-  attributes: {
-    STR: 5,
-    AGI: 5,
-    VIT: 5,
-    INT: 5,
-    PRC: 5,
-    CHA: 5,
-    WIL: 5,
-    VEL: 5,
-  },
-};
+type IdentityErrors = Partial<Record<keyof Identity, string>>;
 
-const ATTRIBUTE_INFO: Record<string, { name: string; description: string }> = {
-  STR: { name: 'Strength', description: 'Physical power and melee damage' },
-  AGI: { name: 'Agility', description: 'Speed, reflexes, and evasion' },
-  VIT: { name: 'Vitality', description: 'Health and resistance to damage' },
-  INT: { name: 'Intelligence', description: 'Technical skill and hacking' },
-  PRC: { name: 'Perception', description: 'Awareness and accuracy' },
-  CHA: { name: 'Charisma', description: 'Social influence and negotiation' },
-  WIL: { name: 'Willpower', description: 'Mental fortitude and humanity' },
-  VEL: { name: 'Velocity', description: 'Movement speed and initiative' },
-};
+const SEX_OPTIONS = [
+  { value: 'UNKNOWN', label: 'Prefer not to say' },
+  { value: 'FEMALE', label: 'Female' },
+  { value: 'MALE', label: 'Male' },
+  { value: 'NONBINARY', label: 'Nonbinary' },
+  { value: 'INTERSEX', label: 'Intersex' },
+];
 
-const TOTAL_ATTRIBUTE_POINTS = 44; // 8 attributes * 5 base + 4 bonus points
+/** Same limits as the API, so problems show up beside the field. */
+function validateIdentity(form: Identity): IdentityErrors {
+  const errors: IdentityErrors = {};
+  const streetName = form.streetName.trim();
+  const handle = form.handle.trim();
+  const age = Number(form.age);
+
+  if (form.legalName.trim().length < 2) errors.legalName = 'Enter at least 2 characters';
+  if (streetName.length === 1) errors.streetName = 'Enter at least 2 characters, or leave it empty';
+  if (handle && !/^[a-zA-Z0-9_-]{3,20}$/.test(handle)) {
+    errors.handle = 'Use 3 to 20 letters, numbers, dashes or underscores';
+  }
+  if (!Number.isInteger(age) || age < 16 || age > 120) {
+    errors.age = 'Enter a whole number from 16 to 120';
+  }
+  return errors;
+}
 
 export function CharacterCreate() {
   const [, setLocation] = useLocation();
   const [step, setStep] = useState<Step>('identity');
-  const [form, setForm] = useState<CharacterForm>(INITIAL_FORM);
+  const [options, setOptions] = useState<CreationOptions | null>(null);
+  const [form, setForm] = useState<Identity>({
+    legalName: '',
+    streetName: '',
+    handle: '',
+    sex: 'UNKNOWN',
+    age: '25',
+  });
+  const [fieldErrors, setFieldErrors] = useState<IdentityErrors>({});
+  const [attributes, setAttributes] = useState<Record<string, number>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const loadOptions = async () => {
+    setError(null);
+    try {
+      const loaded = await characterService.getCreationOptions();
+      setOptions(loaded);
+      setAttributes(Object.fromEntries(loaded.attributes.map((a) => [a.code, a.base])));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load the character options');
+    }
+  };
+
+  useEffect(() => {
+    if (isAuthenticated.value) loadOptions();
+  }, []);
+
   // Redirect if not authenticated
   if (!isAuthenticated.value) {
-    setLocation('/login');
-    return null;
+    return <Redirect to="/login" />;
   }
 
-  const totalPoints = Object.values(form.attributes).reduce((sum, val) => sum + val, 0);
-  const remainingPoints = TOTAL_ATTRIBUTE_POINTS - totalPoints;
+  const spent = Object.values(attributes).reduce((sum, value) => sum + value, 0);
+  const remainingPoints = (options?.totalPoints ?? 0) - spent;
 
-  const handleInputChange = (field: keyof CharacterForm, value: string | number) => {
+  const handleInputChange = (field: keyof Identity, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
     setError(null);
-  };
-
-  const handleAttributeChange = (attr: keyof CharacterForm['attributes'], delta: number) => {
-    const currentValue = form.attributes[attr];
-    const newValue = currentValue + delta;
-
-    // Validate bounds (1-10) and available points
-    if (newValue < 1 || newValue > 10) return;
-    if (delta > 0 && remainingPoints <= 0) return;
-
-    setForm((prev) => ({
-      ...prev,
-      attributes: { ...prev.attributes, [attr]: newValue },
-    }));
-  };
-
-  const validateIdentity = (): boolean => {
-    if (!form.legalName.trim() || form.legalName.length < 2) {
-      setError('Legal name must be at least 2 characters');
-      return false;
-    }
-    if (form.age < 18 || form.age > 99) {
-      setError('Age must be between 18 and 99');
-      return false;
-    }
-    return true;
   };
 
   const handleNextStep = () => {
     if (step === 'identity') {
-      if (!validateIdentity()) return;
+      const errors = validateIdentity(form);
+      setFieldErrors(errors);
+      if (Object.keys(errors).length > 0) return;
       setStep('attributes');
-    } else if (step === 'attributes') {
-      if (remainingPoints !== 0) {
-        setError(`You must allocate all points (${remainingPoints} remaining)`);
-        return;
-      }
+    } else {
       setStep('confirm');
     }
     setError(null);
   };
 
   const handlePrevStep = () => {
-    if (step === 'attributes') setStep('identity');
-    else if (step === 'confirm') setStep('attributes');
+    setStep(step === 'confirm' ? 'attributes' : 'identity');
     setError(null);
   };
 
@@ -133,22 +116,36 @@ export function CharacterCreate() {
     setIsSubmitting(true);
     setError(null);
 
+    let characterId: string;
     try {
-      const request: CreateCharacterRequest = {
-        legalName: form.legalName,
-        streetName: form.streetName || undefined,
-        handle: form.handle || undefined,
+      const { character } = await characterService.create({
+        legalName: form.legalName.trim(),
+        streetName: form.streetName.trim() || undefined,
+        handle: form.handle.trim() || undefined,
         sex: form.sex,
-        age: form.age,
-        attributes: form.attributes,
-      };
-
-      await characterService.create(request);
-      setLocation('/select-character');
+        age: Number(form.age),
+        attributes,
+      });
+      characterId = character.id;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create character');
-    } finally {
+      if (err instanceof ApiError && err.code === 'HANDLE_TAKEN') {
+        setFieldErrors({ handle: 'That handle is taken. Try another.' });
+        setStep('identity');
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to create character');
+      }
       setIsSubmitting(false);
+      return;
+    }
+
+    // Go straight into the game. If only this part fails, the character exists
+    // and can be picked from the list.
+    try {
+      await authService.selectCharacter(characterId);
+      await authService.fetchCharacters();
+      setLocation('/');
+    } catch {
+      setLocation('/select-character');
     }
   };
 
@@ -187,25 +184,33 @@ export function CharacterCreate() {
 
         {/* Error */}
         {error && (
-          <div class={styles.error}>
+          <div class={styles.error} role="alert">
             <span>⚠</span>
             <span>{error}</span>
+            {!options && (
+              <Button variant="secondary" size="sm" onClick={loadOptions}>
+                Try again
+              </Button>
+            )}
           </div>
         )}
 
         {/* Step Content */}
         <div class={styles.content}>
           {step === 'identity' && (
-            <IdentityStep form={form} onChange={handleInputChange} />
+            <IdentityStep form={form} errors={fieldErrors} onChange={handleInputChange} />
           )}
-          {step === 'attributes' && (
+          {step === 'attributes' && options && (
             <AttributesStep
-              attributes={form.attributes}
+              options={options}
+              attributes={attributes}
               remainingPoints={remainingPoints}
-              onChange={handleAttributeChange}
+              onChange={setAttributes}
             />
           )}
-          {step === 'confirm' && <ConfirmStep form={form} />}
+          {step === 'confirm' && options && (
+            <ConfirmStep form={form} attributes={attributes} options={options} />
+          )}
         </div>
 
         {/* Actions */}
@@ -220,7 +225,11 @@ export function CharacterCreate() {
             </Button>
           )}
           {step !== 'confirm' ? (
-            <Button variant="primary" onClick={handleNextStep}>
+            <Button
+              variant="primary"
+              onClick={handleNextStep}
+              disabled={!options || (step === 'attributes' && remainingPoints !== 0)}
+            >
               Next
             </Button>
           ) : (
@@ -239,11 +248,31 @@ export function CharacterCreate() {
 // =============================================================================
 
 interface IdentityStepProps {
-  form: CharacterForm;
-  onChange: (field: keyof CharacterForm, value: string | number) => void;
+  form: Identity;
+  errors: IdentityErrors;
+  onChange: (field: keyof Identity, value: string) => void;
 }
 
-function IdentityStep({ form, onChange }: IdentityStepProps) {
+function IdentityStep({ form, errors, onChange }: IdentityStepProps) {
+  /** Props shared by the text fields, including the link to their hint or error. */
+  const field = (name: keyof Identity) => ({
+    id: `character-${name}`,
+    class: `${styles.input} ${errors[name] ? styles.invalid : ''}`,
+    value: form[name],
+    onInput: (e: Event) => onChange(name, (e.target as HTMLInputElement).value),
+    'aria-invalid': !!errors[name],
+    'aria-describedby': `character-${name}-hint`,
+  });
+  const hint = (name: keyof Identity, text: string) => (
+    <span
+      id={`character-${name}-hint`}
+      class={errors[name] ? styles.fieldError : styles.hint}
+      role={errors[name] ? 'alert' : undefined}
+    >
+      {errors[name] ?? text}
+    </span>
+  );
+
   return (
     <div class={styles.stepContent}>
       <h2 class={styles.stepTitle}>Identity</h2>
@@ -253,71 +282,55 @@ function IdentityStep({ form, onChange }: IdentityStepProps) {
 
       <div class={styles.formGrid}>
         <div class={styles.formGroup}>
-          <label class={styles.label}>Legal Name *</label>
+          <label class={styles.label} for="character-legalName">Legal Name</label>
           <input
             type="text"
-            class={styles.input}
-            value={form.legalName}
-            onInput={(e) => onChange('legalName', (e.target as HTMLInputElement).value)}
+            {...field('legalName')}
             placeholder="Your registered identity"
-            maxLength={32}
+            maxLength={100}
           />
-          <span class={styles.hint}>Your official identity in the system</span>
+          {hint('legalName', 'Your official identity in the system')}
         </div>
 
         <div class={styles.formGroup}>
-          <label class={styles.label}>Street Name</label>
+          <label class={styles.label} for="character-streetName">Street Name (optional)</label>
           <input
             type="text"
-            class={styles.input}
-            value={form.streetName}
-            onInput={(e) => onChange('streetName', (e.target as HTMLInputElement).value)}
+            {...field('streetName')}
             placeholder="What they call you on the street"
-            maxLength={32}
+            maxLength={50}
           />
-          <span class={styles.hint}>Optional alias known in the underground</span>
+          {hint('streetName', 'Alias known in the underground')}
         </div>
 
         <div class={styles.formGroup}>
-          <label class={styles.label}>Handle</label>
+          <label class={styles.label} for="character-handle">Handle (optional)</label>
           <div class={styles.inputWithPrefix}>
             <span class={styles.inputPrefix}>@</span>
-            <input
-              type="text"
-              class={styles.input}
-              value={form.handle}
-              onInput={(e) => onChange('handle', (e.target as HTMLInputElement).value)}
-              placeholder="your_handle"
-              maxLength={20}
-            />
+            <input type="text" {...field('handle')} placeholder="your_handle" maxLength={20} />
           </div>
-          <span class={styles.hint}>Your network identity</span>
+          {hint('handle', 'Your network identity. Letters, numbers, dashes and underscores.')}
         </div>
 
         <div class={styles.formRow}>
           <div class={styles.formGroup}>
-            <label class={styles.label}>Sex</label>
+            <label class={styles.label} for="character-sex">Sex</label>
             <select
+              id="character-sex"
               class={styles.select}
               value={form.sex}
               onChange={(e) => onChange('sex', (e.target as HTMLSelectElement).value)}
             >
-              <option value="MALE">Male</option>
-              <option value="FEMALE">Female</option>
-              <option value="OTHER">Other</option>
+              {SEX_OPTIONS.map(({ value, label }) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
             </select>
           </div>
 
           <div class={styles.formGroup}>
-            <label class={styles.label}>Age</label>
-            <input
-              type="number"
-              class={styles.input}
-              value={form.age}
-              onInput={(e) => onChange('age', parseInt((e.target as HTMLInputElement).value) || 25)}
-              min={18}
-              max={99}
-            />
+            <label class={styles.label} for="character-age">Age</label>
+            <input type="number" {...field('age')} min={16} max={120} />
+            {hint('age', '16 or older')}
           </div>
         </div>
       </div>
@@ -326,20 +339,39 @@ function IdentityStep({ form, onChange }: IdentityStepProps) {
 }
 
 interface AttributesStepProps {
-  attributes: CharacterForm['attributes'];
+  options: CreationOptions;
+  attributes: Record<string, number>;
   remainingPoints: number;
-  onChange: (attr: keyof CharacterForm['attributes'], delta: number) => void;
+  onChange: (attributes: Record<string, number>) => void;
 }
 
-function AttributesStep({ attributes, remainingPoints, onChange }: AttributesStepProps) {
+function AttributesStep({ options, attributes, remainingPoints, onChange }: AttributesStepProps) {
+  const matches = (build: Record<string, number>) =>
+    options.attributes.every(({ code }) => build[code] === attributes[code]);
+
   return (
     <div class={styles.stepContent}>
       <h2 class={styles.stepTitle}>Attributes</h2>
       <p class={styles.stepDescription}>
-        Distribute your points across eight core attributes.
+        Start from a build, or set your own. Lower one attribute to raise another.
       </p>
 
-      <div class={styles.pointsRemaining}>
+      <div class={styles.builds} role="group" aria-label="Builds">
+        {options.builds.map((build) => (
+          <button
+            key={build.code}
+            type="button"
+            class={`${styles.build} ${matches(build.attributes) ? styles.buildSelected : ''}`}
+            aria-pressed={matches(build.attributes)}
+            onClick={() => onChange(build.attributes)}
+          >
+            <span class={styles.buildName}>{build.name}</span>
+            <span class={styles.buildText}>{build.description}</span>
+          </button>
+        ))}
+      </div>
+
+      <div class={styles.pointsRemaining} aria-live="polite">
         <span class={styles.pointsLabel}>Points Remaining:</span>
         <span class={`${styles.pointsValue} ${remainingPoints === 0 ? styles.complete : ''}`}>
           {remainingPoints}
@@ -347,26 +379,30 @@ function AttributesStep({ attributes, remainingPoints, onChange }: AttributesSte
       </div>
 
       <div class={styles.attributeGrid}>
-        {(Object.keys(attributes) as Array<keyof typeof attributes>).map((attr) => (
-          <div key={attr} class={styles.attributeCard}>
+        {options.attributes.map(({ code, name, description, min, max }) => (
+          <div key={code} class={styles.attributeCard}>
             <div class={styles.attrHeader}>
-              <span class={styles.attrCode}>{attr}</span>
-              <span class={styles.attrName}>{ATTRIBUTE_INFO[attr].name}</span>
+              <span class={styles.attrCode}>{code}</span>
+              <span class={styles.attrName}>{name}</span>
             </div>
-            <p class={styles.attrDesc}>{ATTRIBUTE_INFO[attr].description}</p>
+            <p class={styles.attrDesc}>{description}</p>
             <div class={styles.attrControls}>
               <button
+                type="button"
                 class={styles.attrButton}
-                onClick={() => onChange(attr, -1)}
-                disabled={attributes[attr] <= 1}
+                aria-label={`Lower ${name}`}
+                onClick={() => onChange({ ...attributes, [code]: attributes[code] - 1 })}
+                disabled={attributes[code] <= min}
               >
                 −
               </button>
-              <span class={styles.attrValue}>{attributes[attr]}</span>
+              <span class={styles.attrValue}>{attributes[code]}</span>
               <button
+                type="button"
                 class={styles.attrButton}
-                onClick={() => onChange(attr, 1)}
-                disabled={attributes[attr] >= 10 || remainingPoints <= 0}
+                aria-label={`Raise ${name}`}
+                onClick={() => onChange({ ...attributes, [code]: attributes[code] + 1 })}
+                disabled={attributes[code] >= max || remainingPoints <= 0}
               >
                 +
               </button>
@@ -379,10 +415,14 @@ function AttributesStep({ attributes, remainingPoints, onChange }: AttributesSte
 }
 
 interface ConfirmStepProps {
-  form: CharacterForm;
+  form: Identity;
+  attributes: Record<string, number>;
+  options: CreationOptions;
 }
 
-function ConfirmStep({ form }: ConfirmStepProps) {
+function ConfirmStep({ form, attributes, options }: ConfirmStepProps) {
+  const sex = SEX_OPTIONS.find((o) => o.value === form.sex && o.value !== 'UNKNOWN')?.label;
+
   return (
     <div class={styles.stepContent}>
       <h2 class={styles.stepTitle}>Confirm</h2>
@@ -390,46 +430,42 @@ function ConfirmStep({ form }: ConfirmStepProps) {
 
       <Card variant="outlined" padding="lg">
         <div class={styles.confirmGrid}>
-          {/* Identity Summary */}
           <div class={styles.confirmSection}>
             <h3 class={styles.confirmLabel}>Identity</h3>
             <div class={styles.confirmValue}>
-              <span class={styles.primaryName}>
-                {form.streetName || form.legalName}
-              </span>
-              {form.streetName && (
-                <span class={styles.secondaryName}>({form.legalName})</span>
-              )}
+              <span class={styles.primaryName}>{form.streetName || form.legalName}</span>
+              {form.streetName && <span class={styles.secondaryName}>({form.legalName})</span>}
             </div>
-            {form.handle && (
-              <span class={styles.handle}>@{form.handle}</span>
-            )}
+            {form.handle && <span class={styles.handle}>@{form.handle}</span>}
             <span class={styles.demographics}>
-              {form.sex} • {form.age} years old
+              {sex && `${sex}, `}{form.age} years old
             </span>
           </div>
 
-          {/* Attributes Summary */}
           <div class={styles.confirmSection}>
             <h3 class={styles.confirmLabel}>Attributes</h3>
             <div class={styles.attrSummary}>
-              {(Object.keys(form.attributes) as Array<keyof typeof form.attributes>).map((attr) => (
-                <div key={attr} class={styles.attrSummaryItem}>
-                  <span class={styles.attrSummaryCode}>{attr}</span>
-                  <span class={styles.attrSummaryValue}>{form.attributes[attr]}</span>
+              {options.attributes.map(({ code }) => (
+                <div key={code} class={styles.attrSummaryItem}>
+                  <span class={styles.attrSummaryCode}>{code}</span>
+                  <span class={styles.attrSummaryValue}>{attributes[code]}</span>
                 </div>
               ))}
             </div>
+          </div>
+
+          <div class={styles.confirmSection}>
+            <h3 class={styles.confirmLabel}>Issued to you</h3>
+            <span class={styles.demographics}>
+              A company courier bike and ¥{options.startingCredits}
+            </span>
           </div>
         </div>
       </Card>
 
       <div class={styles.disclaimer}>
         <span class={styles.disclaimerIcon}>⚡</span>
-        <p>
-          Once created, your character's core attributes cannot be changed.
-          Choose wisely.
-        </p>
+        <p>You cannot redistribute these points after creating the character.</p>
       </div>
     </div>
   );

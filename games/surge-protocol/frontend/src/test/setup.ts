@@ -13,10 +13,10 @@ const localStorageMock = {
   length: 0,
   key: vi.fn(),
 };
-global.localStorage = localStorageMock as Storage;
+Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, configurable: true });
 
 // Mock sessionStorage
-global.sessionStorage = localStorageMock as Storage;
+Object.defineProperty(globalThis, 'sessionStorage', { value: localStorageMock, configurable: true });
 
 // Mock fetch
 global.fetch = vi.fn();

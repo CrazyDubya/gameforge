@@ -536,9 +536,9 @@ describe('Mission Action Handlers Integration', () => {
     }]);
 
     // Seed mission instance
-    env.DB._seed('mission_instances', [{
+    env.DB._seed('character_missions', [{
       id: testMissionInstanceId,
-      mission_id: 'mission-1',
+      mission_definition_id: 'mission-1',
       character_id: testCharacterId,
       status: 'IN_PROGRESS',
       started_at: new Date().toISOString(),
@@ -815,7 +815,7 @@ describe('Mission Action Handlers Integration', () => {
 
     it('should reject wait longer than remaining time', async () => {
       // Update mission to have very short time limit
-      env.DB._updateWhere('mission_instances', { id: testMissionInstanceId }, {
+      env.DB._updateWhere('character_missions', { id: testMissionInstanceId }, {
         time_limit_minutes: 1,
         started_at: new Date(Date.now() - 50000).toISOString(), // Started 50 seconds ago
       });

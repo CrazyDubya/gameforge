@@ -50,6 +50,13 @@ export interface MissionCheckpoint {
   sequenceOrder: number;
   isCompleted: boolean;
   completedAt?: string;
+  isOptional?: boolean;
+  /** REACH_LOCATION, INTERACT, SKILL_CHECK, ... */
+  type?: string;
+  /** What the step needs: a destination, a target, or a skill and difficulty */
+  data?: Record<string, unknown>;
+  /** Odds of passing a skill check, in percent */
+  successChance?: number;
 }
 
 export interface ActiveMission {
@@ -57,6 +64,28 @@ export interface ActiveMission {
   definition: MissionDefinition;
   checkpoints: MissionCheckpoint[];
   progress: number; // 0-100
+  cargoCondition?: number; // 0-100
+}
+
+/** What happened when the player last attempted a step */
+export interface StepResult {
+  step: string;
+  success: boolean;
+  outcome: string;
+  details?: Record<string, unknown>;
+}
+
+/** Reward for the mission just completed */
+export interface Payout {
+  title: string;
+  credits: number;
+  xp: number;
+  ratingChange: number;
+  timeBonus: boolean;
+  perfect: boolean;
+  cargoCondition: number;
+  tierUp: boolean;
+  newTier: number;
 }
 
 export type MissionStatus =
@@ -81,6 +110,8 @@ export interface MissionFilter {
 // Mission data
 export const availableMissions = signal<MissionDefinition[]>([]);
 export const activeMission = signal<ActiveMission | null>(null);
+export const lastStepResult = signal<StepResult | null>(null);
+export const lastPayout = signal<Payout | null>(null);
 export const missionHistory = signal<MissionInstance[]>([]);
 
 // Metadata
@@ -213,6 +244,7 @@ export function setAvailableMissions(missions: MissionDefinition[]): void {
  * Set active mission
  */
 export function setActiveMission(mission: ActiveMission | null): void {
+  if (mission?.instance.id !== activeMission.value?.instance.id) lastStepResult.value = null;
   activeMission.value = mission;
   canAcceptNew.value = mission === null;
 }
@@ -289,7 +321,8 @@ export function setMissionError(error: string | null): void {
  */
 export function clearMissionData(): void {
   availableMissions.value = [];
-  activeMission.value = null;
+  setActiveMission(null);
+  lastPayout.value = null;
   missionHistory.value = [];
   missionFilter.value = {};
   missionError.value = null;

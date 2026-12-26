@@ -4,7 +4,7 @@
 
 import { useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { Link } from 'wouter-preact';
+import { Link, Redirect } from 'wouter-preact';
 import { authStore, isAuthenticated, hasCharacter } from '@/stores/authStore';
 import { authService } from '@/api/authService';
 import styles from './Login.module.css';
@@ -17,12 +17,7 @@ export function Login() {
 
   // Redirect if already authenticated
   if (isAuthenticated.value) {
-    if (hasCharacter.value) {
-      setLocation('/');
-    } else {
-      setLocation('/select-character');
-    }
-    return null;
+    return <Redirect to={hasCharacter.value ? '/' : '/select-character'} />;
   }
 
   const handleSubmit = async (e: Event) => {
