@@ -28,7 +28,14 @@ INSERT OR REPLACE INTO character_reputations (id, character_id, faction_id, curr
 SELECT 'shot-rep-' || v.column1, c.id, v.column1, v.column2, v.column3, v.column4, max(v.column2, 0), max(-v.column2, 0)
 FROM characters c, (VALUES ('fact-union', 45, 'FRIENDLY', 1), ('fact-trauma', 24, 'FRIENDLY', 0),
   ('fact-saints', 22, 'FRIENDLY', 0),
-  ('fact-omni', -12, 'NEUTRAL', 0), ('fact-tigers', -35, 'UNFRIENDLY', 0)) v
+  ('fact-circuit', 31, 'FRIENDLY', 0), ('fact-omni', -12, 'NEUTRAL', 0), ('fact-tigers', -35, 'UNFRIENDLY', 0)) v
+WHERE c.handle = 'ghost';
+
+INSERT INTO financial_transactions (id, character_id, occurred_at, transaction_type, amount, is_income, balance_after, description, destination_name, source_name)
+SELECT 'shot-tx-' || v.column1, c.id, datetime('now', v.column2), v.column3, v.column4, v.column5, v.column6, v.column7, v.column8, v.column9
+FROM characters c, (VALUES (1, '-3 days', 'PURCHASE', 450, 0, 2117, 'Courier Vest', 'Heights Outfitters', NULL),
+  (2, '-2 days', 'MEDICAL', 60, 0, 2057, 'Ambulance', NULL, NULL), (3, '-1 day', 'MISSION_REWARD', 35, 1, 2092, 'Won a fight', NULL, NULL),
+  (4, '-5 hours', 'SALE', 160, 1, 2252, 'Monoblade', NULL, 'Stripe & Sons')) v
 WHERE c.handle = 'ghost';
 
 INSERT INTO combat_instances (id, encounter_id, character_id, started_at, ended_at, status, enemies_defeated, damage_dealt_by_player, damage_taken_by_player, outcome, rounds_elapsed)

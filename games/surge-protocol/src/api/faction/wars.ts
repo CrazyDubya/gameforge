@@ -12,6 +12,7 @@
 
 import { nanoid } from 'nanoid';
 import { getSkillCheckData, reputationStatement } from '../../db';
+import { ledgerStatement } from '../../db/money';
 import { JOIN_REPUTATION, tierSql } from '../../game/factions';
 import { rollSkillCheck, skillCheckOdds } from '../../game/mechanics/skillCheck';
 import type { WarFeedMessage } from '../../realtime/war';
@@ -207,6 +208,15 @@ async function settle(db: D1Database, warId: string, now: string): Promise<void>
          WHERE character_finances.character_id = win.character_id`
       )
       .bind(warId, settlement),
+    db
+      .prepare(
+        `INSERT INTO financial_transactions
+           (id, character_id, transaction_type, amount, is_income, balance_after, description)
+         SELECT ? || '-' || win.character_id, win.character_id, 'MISSION_REWARD', win.points * ${CREDITS_PER_POINT}, 1,
+                f.primary_currency_balance, 'War spoils: ' || (SELECT name FROM faction_wars WHERE id = ?)
+         FROM (${winners}) AS win JOIN character_finances f ON f.character_id = win.character_id`
+      )
+      .bind(settlement, warId, warId, settlement),
     db
       .prepare(
         `UPDATE character_reputations
@@ -421,7 +431,12 @@ async function record(db: D1Database, c: Contribution): Promise<{ recorded: bool
                total_spent_career = total_spent_career + ?, updated_at = datetime('now')
            WHERE character_id = ? AND ${done.sql}`
         )
-        .bind(c.cost, c.cost, c.characterId, id)
+        .bind(c.cost, c.cost, c.characterId, id),
+      ledgerStatement(
+        db,
+        { characterId: c.characterId, type: 'PURCHASE', change: -c.cost, description: 'War supplies' },
+        done
+      )
     );
   }
 

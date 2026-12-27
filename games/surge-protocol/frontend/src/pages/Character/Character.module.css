@@ -11,7 +11,7 @@
 
 @media (max-width: 1024px) {
   .character {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -233,6 +233,7 @@
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   padding: var(--space-1);
   background: var(--bg-secondary);

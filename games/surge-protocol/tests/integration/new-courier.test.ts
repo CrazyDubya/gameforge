@@ -146,6 +146,10 @@ describe('missions', () => {
     expect(row('SELECT lifetime_xp x FROM characters').x).toBeGreaterThan(0);
     expect(row('SELECT carrier_rating r FROM characters').r).toBeCloseTo(3.03);
 
+    expect(row('SELECT transaction_type t, amount a, balance_after b FROM financial_transactions')).toEqual({
+      t: 'DELIVERY_PAYMENT', a: 132, b: 382,
+    });
+
     // Not paid twice, and the bike is ready for the next job
     expect((await call('POST', `/missions/${id}/complete`, { outcome: 'SUCCESS' })).status).toBe(404);
     expect(row('SELECT primary_currency_balance b FROM character_finances').b).toBe(382);

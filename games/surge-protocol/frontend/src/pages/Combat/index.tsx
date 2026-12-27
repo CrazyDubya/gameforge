@@ -126,6 +126,10 @@ function Streets({ overview, busy, onStart, onPatchUp }: StreetsProps) {
             <Link href="/inventory" class={styles.link}>
               Change gear
             </Link>
+            {' · '}
+            <Link href="/market" class={styles.link}>
+              Buy gear
+            </Link>
           </Card>
 
           <Card variant="outlined" padding="md">

@@ -12,6 +12,7 @@
 
 import { nanoid } from 'nanoid';
 import { addCharacterXP } from '../../db';
+import { giveItemStatements, ledgerStatement } from '../../db/money';
 import {
   act, attackOptions, createFight, fleeChance, reachableTiles, HEIGHT, RuleError, WIDTH,
   type Action, type Fight, type FightEvent, type Fighter, type Outcome, type Weapon, type WeaponKind,
@@ -377,6 +378,7 @@ async function save(db: D1Database, row: FightRow, fight: Fight, mission: Missio
 
   if (fight.outcome && rewards) {
     const health = fight.outcome === 'DEFEAT' ? Math.ceil(fight.player.maxHp * DEFEAT_HEALTH) : fight.player.hp;
+    const guard = { sql: won, params: [row.id, version] };
     batch.push(
       db.prepare(`UPDATE characters SET current_health = ?, updated_at = datetime('now') WHERE id = ? AND ${won}`)
         .bind(health, characterId, row.id, version),
@@ -388,13 +390,19 @@ async function save(db: D1Database, row: FightRow, fight: Fight, mission: Missio
            total_earned_career = total_earned_career + excluded.total_earned_career,
            updated_at = datetime('now')`
       ).bind(nanoid(), characterId, rewards.credits - rewards.bill, rewards.credits, row.id, version),
-      ...rewards.items.map((item) =>
-        db.prepare(
-          `INSERT INTO character_inventory (id, character_id, item_definition_id, quantity, acquired_from, acquired_from_id)
-           SELECT ?, ?, ?, 1, 'COMBAT', ? WHERE ${won}`
-        ).bind(nanoid(), characterId, item.id, row.id, row.id, version)
+      ...rewards.items.flatMap((item) =>
+        giveItemStatements(db, { characterId, itemId: item.id, quantity: 1, from: 'COMBAT', fromId: row.id }, guard)
       )
     );
+
+    if (rewards.credits !== rewards.bill) {
+      batch.push(ledgerStatement(db, {
+        characterId,
+        type: rewards.bill > 0 ? 'MEDICAL' : 'MISSION_REWARD',
+        change: rewards.credits - rewards.bill,
+        description: rewards.bill > 0 ? 'Ambulance' : 'Won a fight',
+      }, guard));
+    }
 
     if (mission) {
       const running = "(SELECT id FROM character_missions WHERE id = ? AND status = 'IN_PROGRESS')";
@@ -537,14 +545,21 @@ export async function patchUp(db: D1Database, characterId: string) {
   if (health === hp) throw new FightError('INSUFFICIENT_FUNDS', 'First aid is free up to half health. More costs 1 credit a point.');
 
   // Both only happen if the health is still what the price was based on
-  const [, healed] = await db.batch([
+  const unchanged = { sql: '(SELECT current_health FROM characters WHERE id = ?) = ?', params: [characterId, hp] };
+  const charge = [
     db.prepare(
-      `UPDATE character_finances SET primary_currency_balance = MAX(0, primary_currency_balance - ?), updated_at = datetime('now')
-       WHERE character_id = ? AND (SELECT current_health FROM characters WHERE id = ?) = ?`
-    ).bind(price, characterId, characterId, hp),
+      `UPDATE character_finances
+       SET primary_currency_balance = MAX(0, primary_currency_balance - ?),
+           total_spent_career = total_spent_career + ?, updated_at = datetime('now')
+       WHERE character_id = ? AND ${unchanged.sql}`
+    ).bind(price, price, characterId, ...unchanged.params),
+    ledgerStatement(db, { characterId, type: 'MEDICAL', change: -price, description: 'First aid' }, unchanged),
+  ];
+  const results = await db.batch([
+    ...(price > 0 ? charge : []),
     db.prepare(`UPDATE characters SET current_health = ?, updated_at = datetime('now') WHERE id = ? AND current_health = ?`)
       .bind(health, characterId, hp),
   ]);
-  if (healed!.meta.changes === 0) throw new FightError('CHANGED', 'Your health just changed. Try again.', 409);
+  if (results[results.length - 1]!.meta.changes === 0) throw new FightError('CHANGED', 'Your health just changed. Try again.', 409);
   return { hp: health, maxHp, price };
 }

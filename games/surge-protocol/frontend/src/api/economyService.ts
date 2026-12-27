@@ -1,323 +1,107 @@
 /**
- * Economy Service - API layer for economy operations
+ * Economy Service - API layer for shops and the ledger
  *
  * Endpoints:
- * - GET /api/economy/currencies - List currencies
- * - GET /api/economy/balance - Get balances
- * - GET /api/economy/transactions - Transaction history
- * - POST /api/economy/transfer - Transfer funds
- * - GET /api/economy/vendors - List vendors
- * - GET /api/economy/vendors/:id - Vendor details
- * - POST /api/economy/vendors/:id/buy - Buy item
- * - POST /api/economy/vendors/:id/sell - Sell item
- * - POST /api/economy/vendors/:id/haggle - Haggle price
+ * - GET /api/economy/market - Shops with today's stock and prices, and what they pay
+ * - POST /api/economy/vendors/:id/buy - Buy from a shop
+ * - POST /api/economy/vendors/:id/sell - Sell to a shop
+ * - POST /api/economy/vendors/:id/haggle - Haggle, once per shop and day
+ * - GET /api/economy/ledger - Every credit in and out
  */
 
 import { api } from './client';
 
-// =============================================================================
-// TYPES - Currency & Balance
-// =============================================================================
-
-export interface Currency {
+export interface ShopItem {
   id: string;
-  code: string;
   name: string;
-  symbol: string;
-  is_primary: number;
-  exchange_rate_to_primary: number;
+  description: string | null;
+  type: string;
+  rarity: string;
+  slot: string | null;
+  requiredTier: number;
+  isIllegal: boolean;
+  maxStack: number;
+  healing: number | null;
+  armor: number | null;
+  evasionPenalty: number | null;
+  weapon: { damage: number; accuracy: number; range: number | null } | null;
 }
 
-export interface Wallet {
-  primary: number;
-  currencies: Record<string, number>;
-}
-
-export interface BalanceResponse {
-  wallet: Wallet;
-  bank: Record<string, number>;
-  crypto: Record<string, number>;
-  stashes: Record<string, number>;
-  stats: {
-    totalEarnedCareer: number;
-    totalSpentCareer: number;
-    totalDebt: number;
-    creditScore: number;
-    creditLimit: number;
-    creditUtilized: number;
-  };
-}
-
-// =============================================================================
-// TYPES - Transactions
-// =============================================================================
-
-export type TransactionType =
-  | 'PURCHASE'
-  | 'SALE'
-  | 'TRANSFER'
-  | 'MISSION_REWARD'
-  | 'MISSION_PENALTY'
-  | 'FACTION_CONTRIBUTION'
-  | 'REPAIR'
-  | 'MEDICAL'
-  | 'BRIBE';
-
-export interface Transaction {
-  id: string;
-  occurred_at: string;
-  transaction_type: TransactionType;
-  amount: number;
-  is_income: number;
-  description: string;
-  counterparty_name?: string;
-  item_name?: string;
-}
-
-export interface TransactionHistoryResponse {
-  transactions: Transaction[];
-  pagination: {
-    limit: number;
-    offset: number;
-    total: number;
-  };
-}
-
-// =============================================================================
-// TYPES - Vendors
-// =============================================================================
-
-export type VendorType =
-  | 'GENERAL'
-  | 'WEAPONS'
-  | 'ARMOR'
-  | 'MEDICAL'
-  | 'TECH'
-  | 'CYBERWARE'
-  | 'BLACK_MARKET'
-  | 'FIXER';
-
-export interface VendorSummary {
-  id: string;
-  vendor_type: VendorType;
-  specialization?: string;
-  npc_name: string;
-  location_name: string;
-}
-
-export interface VendorDetail {
-  id: string;
-  type: VendorType;
-  buyPriceModifier: number;
-  sellPriceModifier: number;
-  haggleDifficulty: number;
-  acceptsStolen: boolean;
-  acceptsContraband: boolean;
-  npc: {
-    id: string;
-    name: string;
-    description?: string;
-  };
-}
-
-export interface VendorItem {
-  itemId: string;
-  quantity: number;
+export interface StockItem extends ShopItem {
   price: number;
-  item: {
-    id: string;
-    name: string;
-    description?: string;
-    itemType: string;
-    rarity: string;
-    baseValue: number;
-    weight?: number;
-  };
+  /** How many this character can still buy today; null is no limit */
+  left: number | null;
 }
 
-export interface VendorInventory {
-  base: VendorItem[];
-  rotating: VendorItem[];
-  limited: VendorItem[];
-}
-
-export interface VendorDetailsResponse {
-  vendor: VendorDetail;
-  inventory: VendorInventory;
-}
-
-// =============================================================================
-// TYPES - Trading
-// =============================================================================
-
-export type PaymentMethod = 'wallet' | 'bank' | 'crypto' | 'credit';
-
-export interface BuyRequest {
-  itemId: string;
-  quantity: number;
-  paymentMethod?: PaymentMethod;
-}
-
-export interface BuyResponse {
-  transactionId: string;
+export interface OwnedItem extends ShopItem {
   inventoryId: string;
-  item: {
-    id: string;
-    name: string;
-    quantity: number;
-  };
-  price: {
-    unitPrice: number;
-    quantity: number;
-    total: number;
-  };
-  paymentMethod: PaymentMethod;
-}
-
-export interface SellRequest {
-  inventoryItemId: string;
   quantity: number;
 }
 
-export interface SellResponse {
-  transactionId: string;
-  item: {
-    id: string;
-    name: string;
-    quantity: number;
-  };
-  price: {
-    unitPrice: number;
-    quantity: number;
-    total: number;
-  };
+export interface Shop {
+  id: string;
+  name: string;
+  description: string | null;
+  district: string | null;
+  keeper: string | null;
+  keeperNote: string | null;
+  type: string;
+  faction: { id: string; name: string; standing: number } | null;
+  /** Why the shop will not serve this character, or null */
+  lockReason: string | null;
+  /** Price change from standing; -0.1 is 10% off */
+  standingChange: number;
+  haggle: { change: number | null; chance: number };
+  stock: StockItem[];
+  /** Inventory id to the price this shop pays for one */
+  offers: Record<string, number>;
 }
 
-export interface HaggleRequest {
-  itemId: string;
-  action: 'buy' | 'sell';
-  proposedPrice: number;
+export interface Market {
+  credits: number;
+  tier: number;
+  restocksAt: string;
+  /** Slot to the item worn there */
+  equipped: Record<string, ShopItem>;
+  owned: OwnedItem[];
+  shops: Shop[];
 }
 
-export type HaggleResult = 'SUCCESS' | 'PARTIAL' | 'FAILURE' | 'CRITICAL_FAILURE';
-
-export interface HaggleResponse {
-  haggleResult: HaggleResult;
-  roll: {
-    dice: number;
-    modifier: number;
-    total: number;
-    target: number;
-  };
-  prices: {
-    original: number;
-    proposed: number;
-    final: number;
-    discount: number;
-  };
-  vendorReaction: string;
+export interface TradeResult {
+  item: { id: string; name: string };
+  quantity: number;
+  total: number;
 }
 
-export interface TransferRequest {
-  amount: number;
-  fromAccount: 'wallet' | 'bank' | 'crypto';
-  toAccount: 'wallet' | 'bank' | 'crypto';
-  description?: string;
+export interface HaggleResult {
+  change: number;
+  roll: number;
+  total: number;
+  difficulty: number;
 }
 
-export interface TransferResponse {
-  transactionId: string;
-  amount: number;
-  from: string;
-  to: string;
-  message: string;
+export interface LedgerEntry {
+  id: string;
+  occurredAt: string;
+  type: string;
+  change: number;
+  balance: number;
+  description: string | null;
+  place: string | null;
 }
 
-// =============================================================================
-// SERVICE
-// =============================================================================
+export interface Ledger {
+  entries: LedgerEntry[];
+  totals: { entries: number; earned: number; spent: number };
+}
 
 export const economyService = {
-  // =========================================================================
-  // Currency & Balance
-  // =========================================================================
-
-  /**
-   * Get all available currencies
-   */
-  async getCurrencies(): Promise<{ currencies: Currency[] }> {
-    return api.get('/economy/currencies');
-  },
-
-  /**
-   * Get character's current balances across all accounts
-   */
-  async getBalance(): Promise<BalanceResponse> {
-    return api.get('/economy/balance');
-  },
-
-  /**
-   * Get transaction history (paginated)
-   */
-  async getTransactions(options?: {
-    limit?: number;
-    offset?: number;
-  }): Promise<TransactionHistoryResponse> {
-    const params: Record<string, string> = {};
-    if (options?.limit) params.limit = String(options.limit);
-    if (options?.offset) params.offset = String(options.offset);
-
-    return api.get('/economy/transactions', { params });
-  },
-
-  /**
-   * Transfer funds between accounts
-   */
-  async transfer(data: TransferRequest): Promise<TransferResponse> {
-    return api.post('/economy/transfer', data);
-  },
-
-  // =========================================================================
-  // Vendors
-  // =========================================================================
-
-  /**
-   * List vendors near character's location
-   */
-  async getVendors(): Promise<{
-    vendors: VendorSummary[];
-    location: string;
-  }> {
-    return api.get('/economy/vendors');
-  },
-
-  /**
-   * Get vendor details and inventory
-   */
-  async getVendor(vendorId: string): Promise<VendorDetailsResponse> {
-    return api.get(`/economy/vendors/${vendorId}`);
-  },
-
-  /**
-   * Buy item from vendor
-   */
-  async buy(vendorId: string, data: BuyRequest): Promise<BuyResponse> {
-    return api.post(`/economy/vendors/${vendorId}/buy`, data);
-  },
-
-  /**
-   * Sell item to vendor
-   */
-  async sell(vendorId: string, data: SellRequest): Promise<SellResponse> {
-    return api.post(`/economy/vendors/${vendorId}/sell`, data);
-  },
-
-  /**
-   * Attempt to haggle for a better price
-   */
-  async haggle(vendorId: string, data: HaggleRequest): Promise<HaggleResponse> {
-    return api.post(`/economy/vendors/${vendorId}/haggle`, data);
-  },
+  getMarket: () => api.get<Market>('/economy/market'),
+  buy: (shopId: string, trade: { itemId: string; quantity: number; unitPrice: number }) =>
+    api.post<TradeResult>(`/economy/vendors/${shopId}/buy`, trade),
+  sell: (shopId: string, trade: { inventoryId: string; quantity: number; unitPrice: number }) =>
+    api.post<TradeResult>(`/economy/vendors/${shopId}/sell`, trade),
+  haggle: (shopId: string) => api.post<HaggleResult>(`/economy/vendors/${shopId}/haggle`),
+  getLedger: (offset = 0, limit = 20) =>
+    api.get<Ledger>('/economy/ledger', { params: { offset: String(offset), limit: String(limit) } }),
 };
-
-export default economyService;

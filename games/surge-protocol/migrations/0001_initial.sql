@@ -5770,3 +5770,75 @@ INSERT OR IGNORE INTO mission_objectives
 ('obj-checkpoint-2', 'msn-checkpoint', 2, 'SKILL_CHECK', 'Find a quiet way in', 'Every quiet street has someone watching it.', '{"skill":"STREETWISE","difficulty":5}'),
 ('obj-checkpoint-3', 'msn-checkpoint', 3, 'COMBAT', 'Break the checkpoint', 'They asked. You said chrome.', '{"encounter":"enc-checkpoint"}'),
 ('obj-checkpoint-4', 'msn-checkpoint', 4, 'INTERACT', 'Deliver to the body shop', 'The surgeon counts the parts out loud.', '{"target":"surgeon"}');
+
+-- ############################################################
+-- SHOPS
+-- ############################################################
+
+-- One row per character, shop and day (UTC): the haggle and what was bought.
+CREATE TABLE IF NOT EXISTS vendor_visits (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    vendor_id TEXT NOT NULL REFERENCES vendor_inventories(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    haggle_change REAL, -- NULL until tried; -0.1 means 10% better prices today
+    bought TEXT NOT NULL DEFAULT '{}', -- JSON {item id: quantity}
+    PRIMARY KEY (character_id, vendor_id, day)
+);
+
+CREATE INDEX IF NOT EXISTS idx_financial_transactions_character_time
+    ON financial_transactions(character_id, occurred_at);
+
+INSERT OR IGNORE INTO item_definitions (id, code, name, description, item_type, rarity, weight_kg, base_price, max_stack_size, is_equippable, equipment_slot, is_consumable, use_effects, required_tier, is_illegal) VALUES
+('item-stim', 'TRAUMA_STIM', 'Trauma Stim', 'Restores 60 health and an unhelpful amount of confidence.', 'CONSUMABLE', 'UNCOMMON', 0.2, 95, 3, 0, NULL, 1, '{"healing":60}', 1, 0),
+('item-trauma-kit', 'TRAUMA_KIT', 'Trauma Kit', 'Everything the ambulance would use, without the invoice. Restores 100 health.', 'CONSUMABLE', 'RARE', 0.9, 190, 2, 0, NULL, 1, '{"healing":100}', 2, 0),
+('item-heavy-baton', 'HEAVY_BATON', 'Heavy Baton', 'Dispatch issue, with the safety limiter filed down.', 'WEAPON', 'COMMON', 1.1, 160, 1, 1, 'WEAPON_MELEE', 0, NULL, 1, 0),
+('item-nailer', 'NAILER', 'Nailer', 'A construction tool. That is what the receipt says.', 'WEAPON', 'COMMON', 1.8, 180, 1, 1, 'WEAPON_PRIMARY', 0, NULL, 1, 0),
+('item-ripper', 'RIPPER', 'Ripper', 'A cleaver with a motor and no off switch.', 'WEAPON', 'RARE', 2.4, 900, 1, 1, 'WEAPON_MELEE', 0, NULL, 3, 0),
+('item-longshot', 'LONGSHOT', 'Longshot', 'For problems across the street.', 'WEAPON', 'RARE', 3.1, 980, 1, 1, 'WEAPON_PRIMARY', 0, NULL, 3, 0),
+('item-widow', 'WIDOWMAKER', 'Widowmaker', 'Banned in every district that has a police station.', 'WEAPON', 'EPIC', 1.9, 1700, 1, 1, 'WEAPON_MELEE', 0, NULL, 3, 1),
+('item-padded-jacket', 'PADDED_JACKET', 'Padded Jacket', 'Rated for winter, road rash and small opinions.', 'ARMOR', 'COMMON', 1.9, 170, 1, 1, 'TORSO', 0, NULL, 1, 0),
+('item-helmet', 'COURIER_HELMET', 'Courier Helmet', 'The union fought for these. Wear yours.', 'ARMOR', 'COMMON', 1.2, 210, 1, 1, 'HEAD', 0, NULL, 1, 0),
+('item-riot-vest', 'RIOT_VEST', 'Riot Vest', 'Fell off the back of a riot. Heavy.', 'ARMOR', 'RARE', 6.5, 1250, 1, 1, 'TORSO', 0, NULL, 3, 0);
+
+INSERT OR IGNORE INTO weapon_definitions (id, item_id, weapon_class, damage_type, is_melee, is_ranged, base_damage_dice, base_damage_flat, accuracy_modifier, range_short_m) VALUES
+('weapon-heavy-baton', 'item-heavy-baton', 'MELEE_BLUNT', 'KINETIC', 1, 0, '2d6', 8, 0, NULL),
+('weapon-nailer', 'item-nailer', 'PISTOL', 'KINETIC', 0, 1, '2d6', 6, 0, 3),
+('weapon-ripper', 'item-ripper', 'MELEE_BLADE', 'KINETIC', 1, 0, '2d6', 13, 0, NULL),
+('weapon-longshot', 'item-longshot', 'SNIPER', 'KINETIC', 0, 1, '2d6', 8, 1, 6),
+('weapon-widow', 'item-widow', 'MELEE_BLADE', 'KINETIC', 1, 0, '2d6', 14, 2, NULL);
+
+INSERT OR IGNORE INTO armor_definitions (id, item_id, armor_value, agility_penalty) VALUES
+('armor-padded-jacket', 'item-padded-jacket', 1, 0),
+('armor-helmet', 'item-helmet', 1, 0),
+('armor-riot-vest', 'item-riot-vest', 4, 1);
+
+INSERT OR IGNORE INTO locations (id, code, name, description, region_id, location_type) VALUES
+('loc-nightlight', 'NIGHTLIGHT', 'Nightlight Pharmacy', 'Open all night. The union pays the electricity.', 'reg-hollows', 'CLINIC'),
+('loc-surplus', 'DISPATCH_SURPLUS', 'Dispatch Surplus', 'Returned, refused and never collected. All sales final.', 'reg-dispatch', 'SHOP_GENERAL'),
+('loc-stripes', 'STRIPE_AND_SONS', 'Stripe & Sons', 'A weapons counter behind a tattoo parlour, or the other way round.', 'reg-chrome', 'SHOP_WEAPONS'),
+('loc-outfitters', 'HEIGHTS_OUTFITTERS', 'Heights Outfitters', 'Protective wear for people who expect to be resented.', 'reg-meridian', 'SHOP_GENERAL'),
+('loc-crate', 'QUIET_CRATE', 'The Quiet Crate', 'Container 7-114. Knock, then stop knocking.', 'reg-docks', 'BLACK_MARKET');
+
+INSERT OR IGNORE INTO npc_definitions (id, code, name, description, npc_type, occupation) VALUES
+('npc-ambrose', 'AMBROSE', 'Ambrose Quill', 'Counts pills by ear.', 'VENDOR', 'Pharmacist'),
+('npc-dot', 'DOT', 'Dot Ferreira', 'Knows what was in every parcel. Never says.', 'VENDOR', 'Clerk'),
+('npc-old-stripe', 'OLD_STRIPE', 'Old Stripe', 'There are no sons.', 'VENDOR', 'Gunsmith'),
+('npc-vane', 'VANE', 'Celeste Vane', 'Measures you before you speak.', 'VENDOR', 'Outfitter'),
+('npc-seven', 'SEVEN', 'Seven', 'Was a customs officer. Still inspects things.', 'VENDOR', 'Broker');
+
+-- base_inventory: always sold. rotating_inventory: two of them each day.
+-- limited_stock: [{"item", "perDay"}], per character. specialization: item types
+-- the shop buys, or * for all. faction_required_id: whose shop it is; standing
+-- with them changes prices, and reputation_required is needed to get in.
+INSERT OR IGNORE INTO vendor_inventories
+    (id, vendor_npc_id, location_id, vendor_type, specialization, base_inventory, rotating_inventory, limited_stock, buy_price_modifier, sell_price_modifier, haggle_difficulty, accepts_contraband, reputation_required, faction_required_id, tier_required) VALUES
+('shop-nightlight', 'npc-ambrose', 'loc-nightlight', 'MEDICAL', 'CONSUMABLE',
+    '["item-medpatch","item-stim"]', '[]', '[{"item":"item-trauma-kit","perDay":2}]', 1.0, 0.5, 7, 0, -100, 'fact-union', 1),
+('shop-surplus', 'npc-dot', 'loc-surplus', 'GENERAL', '*',
+    '["item-heavy-baton","item-nailer","item-padded-jacket","item-helmet"]', '[]', '[{"item":"item-medpatch","perDay":2}]', 1.1, 0.4, 6, 0, -100, NULL, 1),
+('shop-stripes', 'npc-old-stripe', 'loc-stripes', 'WEAPONS', 'WEAPON',
+    '["item-monoblade","item-kestrel"]', '["item-heavy-baton","item-nailer","item-ripper","item-longshot"]', '[]', 1.0, 0.5, 9, 0, -100, 'fact-tigers', 1),
+('shop-outfitters', 'npc-vane', 'loc-outfitters', 'ARMOR', 'ARMOR',
+    '["item-courier-vest","item-helmet"]', '[]', '[{"item":"item-riot-vest","perDay":1}]', 1.1, 0.5, 9, 0, -100, 'fact-omni', 2),
+('shop-crate', 'npc-seven', 'loc-crate', 'BLACK_MARKET', '*',
+    '["item-stim","item-trauma-kit"]', '["item-ripper","item-longshot","item-riot-vest","item-kestrel"]', '[{"item":"item-widow","perDay":1}]', 1.05, 0.55, 8, 1, 20, 'fact-circuit', 2);
