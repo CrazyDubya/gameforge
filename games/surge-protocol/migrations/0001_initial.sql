@@ -5868,3 +5868,44 @@ UPDATE specializations SET skill_bonuses = '{"STREETWISE":2,"FIREARMS":1}' WHERE
 UPDATE specializations SET skill_bonuses = '{"HACKING":2,"OBSERVATION":1}' WHERE id = 'spec-swarmlord';
 UPDATE specializations SET skill_bonuses = '{"DRIVING":3}' WHERE id = 'spec-centaur';
 UPDATE specializations SET skill_bonuses = '{"FIREARMS":2,"HACKING":1}' WHERE id = 'spec-fabricator';
+
+-- ############################################################
+-- ACHIEVEMENTS
+-- ############################################################
+
+-- The title a character shows. It must come from an achievement they claimed.
+CREATE TABLE IF NOT EXISTS character_titles (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    achievement_id TEXT NOT NULL REFERENCES achievement_definitions(id)
+);
+
+-- counter_type is a stat in src/game/achievements.ts
+INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, category, counter_type, counter_target, points, xp_reward, credit_reward, title_reward) VALUES
+('ach-first-drop', 'FIRST_DROP', 'First Drop', 'Make a delivery.', 'Deliveries', 'DELIVERIES', 1, 5, 10, 25, NULL),
+('ach-regular', 'REGULAR', 'A Regular', 'Make 10 deliveries.', 'Deliveries', 'DELIVERIES', 10, 10, 25, 100, NULL),
+('ach-road-worn', 'ROAD_WORN', 'Road Worn', 'Make 50 deliveries.', 'Deliveries', 'DELIVERIES', 50, 25, 75, 400, 'Road Worn'),
+('ach-grid-legend', 'GRID_LEGEND', 'Legend of the Grid', 'Make 200 deliveries.', 'Deliveries', 'DELIVERIES', 200, 50, 200, 1500, 'Legend of the Grid'),
+('ach-clean-run', 'CLEAN_RUN', 'Clean Run', 'Make a perfect delivery.', 'Deliveries', 'PERFECT_DELIVERIES', 1, 5, 10, 25, NULL),
+('ach-spotless', 'SPOTLESS', 'Spotless', 'Make 25 perfect deliveries.', 'Deliveries', 'PERFECT_DELIVERIES', 25, 25, 75, 400, 'Spotless'),
+('ach-standing', 'STANDING', 'Still Standing', 'Win a fight.', 'Fights', 'FIGHTS_WON', 1, 5, 10, 25, NULL),
+('ach-hard-to-move', 'HARD_TO_MOVE', 'Hard to Move', 'Win 10 fights.', 'Fights', 'FIGHTS_WON', 10, 15, 40, 150, NULL),
+('ach-street-proof', 'STREET_PROOF', 'Street Proof', 'Win 50 fights.', 'Fights', 'FIGHTS_WON', 50, 30, 100, 600, 'Street Proof'),
+('ach-untouched', 'UNTOUCHED', 'Not a Scratch', 'Win a fight without losing any health.', 'Fights', 'UNTOUCHED_WINS', 1, 10, 25, 75, NULL),
+('ach-every-corner', 'EVERY_CORNER', 'Every Corner', 'Win each of the 5 street fights.', 'Fights', 'STREET_FIGHTS_BEATEN', 5, 25, 75, 400, NULL),
+('ach-debt-settled', 'DEBT_SETTLED', 'Debt Settled', 'Beat The Collector.', 'Fights', 'COLLECTOR_BEATEN', 1, 25, 75, 400, 'The Uncollected'),
+('ach-on-the-books', 'ON_THE_BOOKS', 'On the Books', 'Reach Tier 3.', 'Growth', 'TIER', 3, 10, 25, 100, NULL),
+('ach-high-flyer', 'HIGH_FLYER', 'High Flyer', 'Reach Tier 6.', 'Growth', 'TIER', 6, 25, 100, 500, NULL),
+('ach-transcendent', 'TRANSCENDENT', 'Beyond the Route', 'Reach Tier 10.', 'Growth', 'TIER', 10, 50, 0, 5000, 'Transcendent'),
+('ach-own-lane', 'OWN_LANE', 'Your Own Lane', 'Choose a track.', 'Growth', 'TRACK_CHOSEN', 1, 10, 15, 50, NULL),
+('ach-specialist', 'SPECIALIST', 'Good at Something', 'Train a skill to level 5.', 'Growth', 'BEST_SKILL', 5, 15, 50, 200, NULL),
+('ach-master', 'MASTER', 'Best There Is', 'Train a skill to level 10.', 'Growth', 'BEST_SKILL', 10, 50, 200, 1500, 'Best There Is'),
+('ach-first-thousand', 'FIRST_THOUSAND', 'First Thousand', 'Earn ¥1,000 in your career.', 'Money', 'EARNED', 1000, 5, 10, 50, NULL),
+('ach-comfortable', 'COMFORTABLE', 'Almost Comfortable', 'Earn ¥10,000 in your career.', 'Money', 'EARNED', 10000, 15, 40, 250, NULL),
+('ach-six-figures', 'SIX_FIGURES', 'Six Figures', 'Earn ¥100,000 in your career.', 'Money', 'EARNED', 100000, 40, 150, 2000, 'Six Figures'),
+('ach-every-counter', 'EVERY_COUNTER', 'Known at Every Counter', 'Buy something in each of the 5 shops.', 'Money', 'SHOPS_USED', 5, 20, 50, 250, NULL),
+('ach-good-word', 'GOOD_WORD', 'A Good Word', 'Talk a shopkeeper into a better price.', 'Money', 'HAGGLES_WON', 1, 5, 10, 25, NULL),
+('ach-silver-tongue', 'SILVER_TONGUE', 'Silver Tongue', 'Get a better price 10 times.', 'Money', 'HAGGLES_WON', 10, 20, 50, 300, 'Silver Tongue'),
+('ach-a-friend', 'A_FRIEND', 'A Friend in the City', 'Reach 20 standing with a faction.', 'City', 'BEST_STANDING', 20, 10, 20, 75, NULL),
+('ach-revered', 'REVERED', 'One of Theirs', 'Reach 90 standing with a faction.', 'City', 'BEST_STANDING', 90, 40, 150, 1000, 'One of Theirs'),
+('ach-picked-a-side', 'PICKED_A_SIDE', 'Picked a Side', 'Score 100 points in faction wars.', 'City', 'WAR_POINTS', 100, 10, 25, 100, NULL),
+('ach-war-hero', 'WAR_HERO', 'Wartime Courier', 'Score 1,000 points in faction wars.', 'City', 'WAR_POINTS', 1000, 30, 100, 600, 'Wartime Courier');

@@ -108,6 +108,15 @@
   font-weight: 500;
 }
 
+.count {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  font-weight: var(--font-bold);
+  color: var(--bg-primary);
+  background: var(--accent-success);
+  border-radius: var(--radius-sm);
+}
+
 .description {
   font-family: var(--font-mono);
   font-size: var(--text-xs);

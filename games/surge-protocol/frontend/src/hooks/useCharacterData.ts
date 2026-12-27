@@ -24,6 +24,7 @@ import {
   isLoadingStats,
   characterError,
 } from '@/stores';
+import { loadAchievements } from '@/stores/achievementStore';
 import { activeCharacterId } from '@/stores/authStore';
 
 // Computed loading state
@@ -76,12 +77,13 @@ async function loadStandings(characterId: string): Promise<void> {
   }
 }
 
-/** Reload what a mission changes: XP, tier, rating, money and faction standing. */
+/** Reload what a mission changes: XP, tier, rating, money, faction standing and achievements. */
 export async function refreshCharacter(characterId: string): Promise<void> {
   await Promise.all([
     loadCharacterRow(characterId),
     loadFinances(characterId),
     loadStandings(characterId),
+    loadAchievements(),
   ]);
 }
 

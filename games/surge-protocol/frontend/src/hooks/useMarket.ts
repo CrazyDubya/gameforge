@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { economyService, type Ledger, type Market, type OwnedItem, type Shop, type StockItem } from '@/api/economyService';
+import { loadAchievements } from '@/stores/achievementStore';
 import { activeCharacterId } from '@/stores/authStore';
 import { toast } from '@/stores/uiStore';
 import { loadFinances } from './useCharacterData';
@@ -54,7 +55,7 @@ export function useMarket() {
     run(async () => {
       const { total } = await economyService.buy(shop.id, { itemId: item.id, quantity, unitPrice: item.price });
       toast.success(`Bought ${count(quantity, item.name)} for ¥${total.toLocaleString()}`);
-      if (characterId) await loadFinances(characterId);
+      if (characterId) await Promise.all([loadFinances(characterId), loadAchievements()]);
     });
 
   const sell = (shop: Shop, item: OwnedItem, quantity: number) =>
@@ -65,7 +66,7 @@ export function useMarket() {
         unitPrice: shop.offers[item.inventoryId],
       });
       toast.success(`Sold ${count(quantity, item.name)} for ¥${total.toLocaleString()}`);
-      if (characterId) await loadFinances(characterId);
+      if (characterId) await Promise.all([loadFinances(characterId), loadAchievements()]);
     });
 
   const haggle = (shop: Shop) =>
@@ -75,6 +76,7 @@ export function useMarket() {
       if (change < 0) toast.success(`${shop.keeper ?? 'They'} gave in: ${percent}% better prices today`);
       else if (change > 0) toast.error(`${shop.keeper ?? 'They'} took offence: ${percent}% worse prices today`);
       else toast.info(`${shop.keeper ?? 'They'} did not move. Try again tomorrow.`);
+      await loadAchievements();
     });
 
   const loadOlder = async () => {

@@ -22,6 +22,7 @@ import {
   totalCredits,
   xpToNextTier,
 } from '@/stores/characterStore';
+import { achievements } from '@/stores/achievementStore';
 import { AttributesTab, SkillsTab, TrackTab } from './Growth';
 import styles from './Character.module.css';
 
@@ -102,6 +103,7 @@ export function Character() {
           <div class={styles.identity}>
             <h1 class={styles.name}>{char.handle}</h1>
             {char.streetName && <p class={styles.alias}>"{char.streetName}"</p>}
+            {achievements.value?.title && <p class={styles.title}>{achievements.value.title.text}</p>}
             <div class={styles.idBadge}>
               <span class={styles.idLabel}>OmniDeliver ID</span>
               <span class={styles.idValue}>{char.omniDeliverId}</span>

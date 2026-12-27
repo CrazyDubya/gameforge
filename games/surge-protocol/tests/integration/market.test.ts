@@ -306,7 +306,7 @@ describe('unfinished sections', () => {
   it('are off unless the environment turns them on', async () => {
     env.UNFINISHED_API = undefined;
     for (const [method, path] of [
-      ['GET', '/achievements'], ['POST', '/analytics/events'], ['POST', '/contracts/debts'],
+      ['POST', '/analytics/events'], ['POST', '/contracts/debts'],
       ['GET', '/dialogue/trees'], ['GET', '/drones'], ['GET', '/npcs'], ['POST', '/procedural/loot/x/roll'],
       ['GET', '/settings/player'], ['GET', '/story/arcs'],
       ['POST', '/worldstate/weather'], ['GET', '/blackmarket/contacts'],

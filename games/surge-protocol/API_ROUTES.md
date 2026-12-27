@@ -685,9 +685,29 @@ Errors: `NO_POINTS`, `AT_LIMIT`, `NO_USE`, `TIER_REQUIREMENT`, `ALREADY_CHOSEN`.
 
 ---
 
+## Achievements
+
+All need a login with a selected character and work on that character.
+
+| Route | What it does |
+|---|---|
+| `GET /api/achievements` | Every achievement with your progress, points and title |
+| `POST /api/achievements/:code/claim` | Take the XP and credits of one you reached |
+| `POST /api/achievements/title` | `{ "code": "ROAD_WORN" }` shows a title you claimed, `null` none |
+| `GET /api/achievements/rankings` | Top ten by deliveries, fights won, war points and achievement points, and your place |
+
+Progress is counted from the game's own records when asked; nothing reports it.
+Each achievement names a stat in `src/game/achievements.ts` (`counter_type`) and
+the number to reach (`counter_target`). To add one, insert a row in
+`achievement_definitions`.
+
+Errors: `NOT_REACHED`, `ALREADY_CLAIMED`, `NOT_EARNED`.
+
+---
+
 ## Unfinished sections
 
-`achievements`, `analytics`, `contracts`, `dialogue`, `drones`,
+`analytics`, `contracts`, `dialogue`, `drones`,
 `npcs`, `procedural`, `settings`, `story` and `worldstate` answer
 404. Most of their routes take any character's id without a login. They stay off
 until each one is reviewed; the list is `UNFINISHED` in `src/index.ts`. Setting

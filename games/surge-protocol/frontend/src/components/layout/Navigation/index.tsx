@@ -1,4 +1,7 @@
+import { useEffect } from 'preact/hooks';
 import { Link, useLocation } from 'wouter-preact';
+import { loadAchievements, readyCount } from '@/stores/achievementStore';
+import { activeCharacterId } from '@/stores/authStore';
 import styles from './Navigation.module.css';
 
 const NAV_ITEMS = [
@@ -11,10 +14,16 @@ const NAV_ITEMS = [
   { path: '/market', label: 'Market', icon: '¥', description: 'Shops & ledger' },
   { path: '/factions', label: 'Factions', icon: '⬡', description: 'Alliances & rep' },
   { path: '/war', label: 'War', icon: '⚔', description: 'Faction conflicts' },
+  { path: '/achievements', label: 'Achievements', icon: '★', description: 'Goals & rankings' },
 ] as const;
 
 export function Navigation() {
   const [location] = useLocation();
+  const characterId = activeCharacterId.value;
+  useEffect(() => {
+    loadAchievements();
+  }, [characterId]);
+
   // Pages inside a section, like /factions/:id, belong to it
   const isActive = (path: string) =>
     location === path || (path !== '/' && location.startsWith(`${path}/`));
@@ -32,7 +41,12 @@ export function Navigation() {
             >
               <span class={styles.icon}>{item.icon}</span>
               <div class={styles.text}>
-                <span class={styles.label}>{item.label}</span>
+                <span class={styles.label}>
+                  {item.label}
+                  {item.path === '/achievements' && readyCount.value > 0 && (
+                    <span class={styles.count} aria-label={`${readyCount.value} to claim`}>{readyCount.value}</span>
+                  )}
+                </span>
                 <span class={styles.description}>{item.description}</span>
               </div>
               {isActive(item.path) && <span class={styles.indicator} />}

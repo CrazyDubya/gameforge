@@ -31,7 +31,6 @@ import { droneRoutes } from './api/drones';
 import { contractRoutes } from './api/contracts';
 import { craftingRoutes } from './api/crafting';
 import { socialRoutes } from './api/social';
-import { leaderboardRoutes } from './api/leaderboards';
 import { messagingRoutes } from './api/messaging';
 import { statusRoutes } from './api/status';
 import { settingsRoutes } from './api/settings';
@@ -97,7 +96,7 @@ app.route('/internal/admin', adminRoutes);
 // without a login, and some change the world for everyone. They stay off until
 // they are reviewed; remove a section from this list to open it.
 const UNFINISHED = [
-  'achievements', 'analytics', 'contracts', 'dialogue', 'drones', 'npcs',
+  'analytics', 'contracts', 'dialogue', 'drones', 'npcs',
   'procedural', 'settings', 'story', 'worldstate',
 ];
 for (const section of UNFINISHED) {
@@ -138,9 +137,6 @@ app.route('/api/crafting', craftingRoutes);
 
 // Social systems routes (crews, friendships)
 app.route('/api/social', socialRoutes);
-
-// Leaderboards routes
-app.route('/api/leaderboards', leaderboardRoutes);
 
 // Messaging and notifications routes
 app.route('/api/messaging', messagingRoutes);
