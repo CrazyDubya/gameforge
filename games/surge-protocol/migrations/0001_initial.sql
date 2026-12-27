@@ -5842,3 +5842,29 @@ INSERT OR IGNORE INTO vendor_inventories
     '["item-courier-vest","item-helmet"]', '[]', '[{"item":"item-riot-vest","perDay":1}]', 1.1, 0.5, 9, 0, -100, 'fact-omni', 2),
 ('shop-crate', 'npc-seven', 'loc-crate', 'BLACK_MARKET', '*',
     '["item-stim","item-trauma-kit"]', '["item-ripper","item-longshot","item-riot-vest","item-kestrel"]', '[{"item":"item-widow","perDay":1}]', 1.05, 0.55, 8, 1, 20, 'fact-circuit', 2);
+
+-- ############################################################
+-- TRACKS
+-- ############################################################
+
+-- What each track and specialization adds to skill checks: {skill code: bonus}
+UPDATE tracks SET skill_bonuses = '{"DRIVING":2}' WHERE id = 'track-vector';
+UPDATE tracks SET skill_bonuses = '{"MELEE":1,"FIREARMS":1}' WHERE id = 'track-sentinel';
+UPDATE tracks SET skill_bonuses = '{"HACKING":2}' WHERE id = 'track-netweaver';
+UPDATE tracks SET skill_bonuses = '{"STREETWISE":2}' WHERE id = 'track-interface';
+UPDATE tracks SET skill_bonuses = '{"DRIVING":1,"HACKING":1}' WHERE id = 'track-machinist';
+UPDATE specializations SET skill_bonuses = '{"DRIVING":3}' WHERE id = 'spec-slipstream';
+UPDATE specializations SET skill_bonuses = '{"STEALTH":3}' WHERE id = 'spec-parkour';
+UPDATE specializations SET skill_bonuses = '{"DRIVING":2,"OBSERVATION":1}' WHERE id = 'spec-pilot';
+UPDATE specializations SET skill_bonuses = '{"MELEE":3}' WHERE id = 'spec-bulwark';
+UPDATE specializations SET skill_bonuses = '{"OBSERVATION":2,"FIREARMS":1}' WHERE id = 'spec-shepherd';
+UPDATE specializations SET skill_bonuses = '{"DRIVING":2,"MELEE":1}' WHERE id = 'spec-hazmat';
+UPDATE specializations SET skill_bonuses = '{"STEALTH":2,"HACKING":1}' WHERE id = 'spec-phantom';
+UPDATE specializations SET skill_bonuses = '{"HACKING":3}' WHERE id = 'spec-spider';
+UPDATE specializations SET skill_bonuses = '{"OBSERVATION":3}' WHERE id = 'spec-oracle';
+UPDATE specializations SET skill_bonuses = '{"STREETWISE":3}' WHERE id = 'spec-broker';
+UPDATE specializations SET skill_bonuses = '{"STEALTH":2,"STREETWISE":1}' WHERE id = 'spec-mask';
+UPDATE specializations SET skill_bonuses = '{"STREETWISE":2,"FIREARMS":1}' WHERE id = 'spec-handler';
+UPDATE specializations SET skill_bonuses = '{"HACKING":2,"OBSERVATION":1}' WHERE id = 'spec-swarmlord';
+UPDATE specializations SET skill_bonuses = '{"DRIVING":3}' WHERE id = 'spec-centaur';
+UPDATE specializations SET skill_bonuses = '{"FIREARMS":2,"HACKING":1}' WHERE id = 'spec-fabricator';

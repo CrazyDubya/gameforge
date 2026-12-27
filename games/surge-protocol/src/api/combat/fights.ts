@@ -11,10 +11,11 @@
  */
 
 import { nanoid } from 'nanoid';
-import { addCharacterXP } from '../../db';
+import { addCharacterXP, getTrackBonuses } from '../../db';
+import { TRACK_ABILITIES } from '../../game/combat/abilities';
 import { giveItemStatements, ledgerStatement } from '../../db/money';
 import {
-  act, attackOptions, createFight, fleeChance, reachableTiles, HEIGHT, RuleError, WIDTH,
+  abilityProblem, act, attackOptions, createFight, fleeChance, reachableTiles, HEIGHT, RuleError, WIDTH,
   type Action, type Fight, type FightEvent, type Fighter, type Outcome, type Weapon, type WeaponKind,
 } from '../../game/combat/engine';
 import { ENEMIES } from '../../game/combat/enemies';
@@ -117,10 +118,10 @@ function pack(fight: Fight, mission: MissionLink | null, rewards: Rewards | null
 // =============================================================================
 
 async function loadCourier(db: D1Database, characterId: string) {
-  const [character, attributes, skills, gear, balance] = await Promise.all([
-    db.prepare('SELECT id, street_name, legal_name, current_health, max_health, current_tier FROM characters WHERE id = ?')
+  const [character, attributes, skills, bonuses, gear, balance] = await Promise.all([
+    db.prepare('SELECT id, street_name, legal_name, current_health, max_health, current_tier, track_id FROM characters WHERE id = ?')
       .bind(characterId)
-      .first<{ id: string; street_name: string | null; legal_name: string; current_health: number; max_health: number; current_tier: number }>(),
+      .first<{ id: string; street_name: string | null; legal_name: string; current_health: number; max_health: number; current_tier: number; track_id: string | null }>(),
     db.prepare(
       `SELECT ad.code, ca.current_value + ca.bonus_from_augments + ca.bonus_from_items
               + ca.bonus_from_conditions + ca.temporary_modifier AS value
@@ -132,6 +133,7 @@ async function loadCourier(db: D1Database, characterId: string) {
        JOIN skill_definitions sd ON sd.id = cs.skill_id
        WHERE cs.character_id = ? AND sd.code IN ('MELEE', 'FIREARMS')`
     ).bind(characterId).all<{ code: string; level: number }>(),
+    getTrackBonuses(db, characterId),
     db.prepare(
       `SELECT COALESCE(ci.custom_name, i.name) AS name, w.is_ranged, w.base_damage_flat, w.accuracy_modifier, w.range_short_m,
               w.id AS weapon_id, a.armor_value, a.agility_penalty
@@ -152,7 +154,8 @@ async function loadCourier(db: D1Database, characterId: string) {
   // 6 or 7 is an ordinary courier: no bonus and no penalty
   const edge = (code: string) =>
     getAttributeModifier(attributes.results.find((a) => a.code === code)?.value ?? 6) + 2;
-  const level = (code: string) => skills.results.find((s) => s.code === code)?.level ?? 0;
+  const level = (code: string) =>
+    (skills.results.find((s) => s.code === code)?.level ?? 0) + (bonuses[code] ?? 0);
   const experience = Math.floor(character.current_tier / 2);
 
   const equipped = (ranged: number, issued: Weapon): Weapon => {
@@ -168,6 +171,7 @@ async function loadCourier(db: D1Database, characterId: string) {
 
   return {
     tier: character.current_tier,
+    ability: character.track_id ? TRACK_ABILITIES[character.track_id] : undefined,
     hp: character.current_health,
     maxHp: character.max_health,
     credits: balance?.credits ?? 0,
@@ -233,6 +237,7 @@ async function describeFight(db: D1Database, row: FightRow) {
     width: WIDTH,
     height: HEIGHT,
     ...fight,
+    ability: fight.ability ? { ...fight.ability, problem: abilityProblem(fight) } : null,
     fleeChance: fleeChance(fight),
     moves: reachableTiles(fight),
     attacks: over || fight.acted ? [] : attackOptions(fight),
@@ -251,10 +256,10 @@ export async function getFight(db: D1Database, characterId: string, fightId: str
 }
 
 async function openFight(db: D1Database, characterId: string, encounter: EncounterRow, mission: MissionLink | null) {
-  const { fighter } = await loadCourier(db, characterId);
+  const { fighter, ability } = await loadCourier(db, characterId);
   if (fighter.hp <= 0) throw new FightError('TOO_HURT', 'Get patched up before you fight');
 
-  const fight = createFight(fighter, JSON.parse(encounter.enemy_spawn_groups), encounter.retreat_possible === 1);
+  const fight = createFight(fighter, JSON.parse(encounter.enemy_spawn_groups), encounter.retreat_possible === 1, ability);
   const id = nanoid();
   const saved = pack(fight, mission, null);
   // combat_instances allows one open fight per character
@@ -512,6 +517,7 @@ export async function getOverview(db: D1Database, characterId: string) {
       credits: courier.credits,
       armor: courier.fighter.armor,
       weapons: courier.fighter.weapons,
+      ability: courier.ability ?? null,
       bonus: courier.fighter.bonus,
     },
     patchUp: { price: courier.hp >= courier.maxHp ? 0 : patchUpPrice(courier.hp, courier.maxHp) },

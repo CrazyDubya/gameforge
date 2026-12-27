@@ -242,7 +242,7 @@ wrangler deploy --env staging
 
 ## Unfinished API sections
 
-Twelve route groups (abilities, contracts, story and others) answer 404 because
+Ten route groups (achievements, contracts, story and others) answer 404 because
 most of them do not check who is calling. See "Unfinished sections" in
 [API_ROUTES.md](./API_ROUTES.md) before you turn one on.
 

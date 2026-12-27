@@ -18,9 +18,10 @@ FROM characters c, (VALUES ('item-courier-vest', 1, 'TORSO', NULL), ('item-monob
   ('item-medpatch', 3, NULL, NULL), ('item-kestrel', 1, NULL, NULL), ('shot-i4', 1, NULL, 60), ('shot-i5', 1, NULL, NULL)) v
 WHERE c.handle = 'ghost';
 
+DELETE FROM character_skills WHERE character_id IN (SELECT id FROM characters WHERE handle = 'ghost');
 INSERT OR REPLACE INTO character_skills (id, character_id, skill_id, current_level)
 SELECT 'shot-skill-' || v.column1, c.id, sd.id, v.column2
-FROM characters c, (VALUES ('STEALTH', 3), ('DRIVING', 5), ('HACKING', 2), ('STREETWISE', 4)) v
+FROM characters c, (VALUES ('DRIVING', 2), ('STREETWISE', 2)) v
 JOIN skill_definitions sd ON sd.code = v.column1
 WHERE c.handle = 'ghost';
 
