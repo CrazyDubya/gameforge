@@ -22,6 +22,7 @@ const turnSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ITEM'), itemId: z.string() }),
   z.object({ type: z.literal('AIM') }),
   z.object({ type: z.literal('GUARD') }),
+  z.object({ type: z.literal('ABILITY') }),
   z.object({ type: z.literal('FLEE') }),
   z.object({ type: z.literal('END') }),
 ]);

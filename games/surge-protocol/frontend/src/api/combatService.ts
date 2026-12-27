@@ -36,7 +36,7 @@ export interface Fighter {
 export interface FightEvent {
   round: number;
   actorId: string;
-  kind: 'move' | 'hit' | 'miss' | 'guard' | 'aim' | 'heal' | 'flee' | 'down' | 'end';
+  kind: 'move' | 'hit' | 'miss' | 'guard' | 'aim' | 'heal' | 'flee' | 'ability' | 'down' | 'end';
   text: string;
   targetId?: string;
   amount?: number;
@@ -65,6 +65,8 @@ export interface Fight {
   fleeChance: number;
   moved: boolean;
   acted: boolean;
+  /** From the character's track. `problem` says why it cannot be used now. */
+  ability: { name: string; description: string; used: boolean; problem: string | null } | null;
   outcome: 'VICTORY' | 'DEFEAT' | 'RETREAT' | null;
   damageDealt: number;
   damageTaken: number;
@@ -81,7 +83,7 @@ export type FightAction =
   | { type: 'MOVE'; x: number; y: number }
   | { type: 'ATTACK'; targetId: string; weapon: WeaponKind }
   | { type: 'ITEM'; itemId: string }
-  | { type: 'AIM' | 'GUARD' | 'FLEE' | 'END' };
+  | { type: 'ABILITY' | 'AIM' | 'GUARD' | 'FLEE' | 'END' };
 
 export interface StreetFight {
   id: string;
@@ -105,6 +107,7 @@ export interface FightOverview {
     credits: number;
     armor: number;
     weapons: Weapon[];
+    ability: { name: string; description: string } | null;
     bonus: Record<WeaponKind, number>;
   };
   patchUp: { price: number };

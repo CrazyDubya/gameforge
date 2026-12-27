@@ -7,6 +7,7 @@
  * hard. After the courier's turn every enemy takes theirs.
  */
 
+import { OVERCLOCK_DAMAGE, type Ability } from './abilities';
 import { ENEMIES } from './enemies';
 
 // =============================================================================
@@ -44,6 +45,10 @@ export interface Fighter extends Point {
   weapons: Weapon[];
   guarding: boolean;
   aiming: boolean;
+  /** Loses its next turn */
+  stunned?: boolean;
+  /** Its next hit does more damage */
+  overclocked?: boolean;
 }
 
 export type Outcome = 'VICTORY' | 'DEFEAT' | 'RETREAT';
@@ -51,7 +56,7 @@ export type Outcome = 'VICTORY' | 'DEFEAT' | 'RETREAT';
 export interface FightEvent {
   round: number;
   actorId: string;
-  kind: 'move' | 'hit' | 'miss' | 'guard' | 'aim' | 'heal' | 'flee' | 'down' | 'end';
+  kind: 'move' | 'hit' | 'miss' | 'guard' | 'aim' | 'heal' | 'flee' | 'ability' | 'down' | 'end';
   text: string;
   targetId?: string;
   amount?: number;
@@ -67,6 +72,8 @@ export interface Fight {
   canFlee: boolean;
   moved: boolean;
   acted: boolean;
+  /** What the courier's track gives them, once per fight */
+  ability?: Ability & { used: boolean };
   outcome: Outcome | null;
   damageDealt: number;
   damageTaken: number;
@@ -77,6 +84,7 @@ export type Action =
   | { type: 'MOVE'; x: number; y: number }
   | { type: 'ATTACK'; targetId: string; weapon: WeaponKind }
   | { type: 'AIM' }
+  | { type: 'ABILITY' }
   | { type: 'GUARD' }
   | { type: 'HEAL'; amount: number; name: string }
   | { type: 'FLEE' }
@@ -186,7 +194,8 @@ export const reachableTiles = (fight: Fight): Point[] =>
 export function createFight(
   player: Omit<Fighter, 'x' | 'y' | 'guarding' | 'aiming'>,
   groups: Array<{ type: string; count: number }>,
-  canFlee: boolean
+  canFlee: boolean,
+  ability?: Ability
 ): Fight {
   const types = groups.flatMap(({ type, count }) => Array<string>(count).fill(type));
   const rows = [2, 3, 1, 4, 0, 5];
@@ -213,6 +222,7 @@ export function createFight(
     enemies,
     cover: COVER_LAYOUTS[Math.floor(Math.random() * COVER_LAYOUTS.length)]!,
     canFlee, moved: false, acted: false, outcome: null, damageDealt: 0, damageTaken: 0, log: [],
+    ...(ability ? { ability: { ...ability, used: false } } : {}),
   };
 
   // Whoever is quicker goes first. Ties go to the courier.
@@ -243,7 +253,9 @@ function attack(fight: Fight, attacker: Fighter, target: Fighter, weapon: Weapon
     return;
   }
 
-  const raw = die() + die() + weapon.damage + Math.min(4, Math.max(0, roll - needed));
+  const raw =
+    die() + die() + weapon.damage + Math.min(4, Math.max(0, roll - needed)) + (attacker.overclocked ? OVERCLOCK_DAMAGE : 0);
+  attacker.overclocked = false;
   const amount = Math.max(1, Math.floor(raw * (critical ? 1.5 : 1)) - target.armor);
   const lost = Math.min(target.hp, amount);
   target.hp -= lost;
@@ -265,6 +277,60 @@ function finish(fight: Fight, outcome: Outcome, text: string) {
   note(fight, { actorId: fight.player.id, kind: 'end', text });
 }
 
+/** Why the ability cannot be used now, or null. */
+export function abilityProblem(fight: Fight): string | null {
+  const { ability, player } = fight;
+  if (!ability) return 'You have no ability. Choose a track first.';
+  if (fight.outcome) return 'This fight is over';
+  if (ability.used) return 'You already used this in this fight';
+  if (ability.code === 'BURST' && !fight.moved) return 'Move first';
+  if (ability.code === 'BLUFF' && !shaken(fight)) return 'Nobody is hurt enough to listen';
+  if (ability.code === 'BRACE' && player.guarding) return 'You are already guarding';
+  return null;
+}
+
+/** The enemy closest to giving up, if any is hurt enough. */
+const shaken = (fight: Fight) =>
+  standing(fight).filter((e) => e.hp * 3 <= e.maxHp).sort((a, b) => a.hp - b.hp)[0];
+
+function useAbility(fight: Fight) {
+  const problem = abilityProblem(fight);
+  if (problem) throw new RuleError(problem);
+  const { player } = fight;
+  const ability = fight.ability!;
+  ability.used = true;
+  const say = (text: string, targetId?: string) =>
+    note(fight, { actorId: player.id, kind: 'ability', text: `${ability.name}! ${text}`, ...(targetId ? { targetId } : {}) });
+
+  switch (ability.code) {
+    case 'BURST':
+      fight.moved = false;
+      say(`${player.name} is still moving.`);
+      break;
+    case 'BRACE':
+      player.guarding = true;
+      say(`${player.name} guards.`);
+      break;
+    case 'GLITCH': {
+      const target = standing(fight).sort((a, b) => distance(a, player) - distance(b, player))[0]!;
+      target.stunned = true;
+      say(`${target.name} cannot see straight.`, target.id);
+      break;
+    }
+    case 'BLUFF': {
+      const target = shaken(fight)!;
+      target.hp = 0;
+      say(`${target.name} gives up and leaves.`, target.id);
+      if (standing(fight).length === 0) finish(fight, 'VICTORY', 'The street is yours.');
+      break;
+    }
+    case 'OVERCLOCK':
+      player.overclocked = true;
+      say('The weapon starts to hum.');
+      break;
+  }
+}
+
 /** Do one thing on the player's turn. The enemies answer once the turn is over. */
 export function act(fight: Fight, action: Action): void {
   if (fight.outcome) throw new RuleError('This fight is over');
@@ -280,6 +346,8 @@ export function act(fight: Fight, action: Action): void {
       actorId: player.id, kind: 'move', to: { x: action.x, y: action.y },
       text: `${player.name} moves${inCover(fight, player) ? ' into cover' : ''}.`,
     });
+  } else if (action.type === 'ABILITY') {
+    useAbility(fight);
   } else if (action.type !== 'END') {
     if (fight.acted) throw new RuleError('You already acted this turn');
     switch (action.type) {
@@ -330,6 +398,11 @@ function enemyTurns(fight: Fight) {
   const quickest = [...standing(fight)].sort((a, b) => b.initiative - a.initiative);
   for (const enemy of quickest) {
     if (fight.outcome) return;
+    if (enemy.stunned) {
+      enemy.stunned = false;
+      note(fight, { actorId: enemy.id, kind: 'move', text: `${enemy.name} loses a turn.` });
+      continue;
+    }
     const weapon = enemy.weapons[0]!;
     const spot = chooseSpot(fight, enemy, weapon);
     if (!same(spot, enemy)) {

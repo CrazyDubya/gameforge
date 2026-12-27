@@ -6,6 +6,7 @@
  * - characterService: Character management
  * - missionService: Mission operations
  * - economyService: Shops, haggling and the ledger
+ * - progressionService: Tiers, training and tracks
  * - factionService: Faction interactions and wars
  */
 
@@ -96,6 +97,12 @@ export {
   type Fighter,
   type StreetFight,
 } from './combatService';
+
+// =============================================================================
+// PROGRESSION SERVICE
+// =============================================================================
+
+export { progressionService, type Progression } from './progressionService';
 
 // =============================================================================
 // FACTION SERVICE

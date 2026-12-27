@@ -13,6 +13,7 @@ export type { WebSocketOptions, WebSocketHook, WebSocketState } from './useWebSo
 export { useWorldClock } from './useWorldClock';
 export { useFights } from './useFights';
 export { useMarket } from './useMarket';
+export { useProgression, type ProgressionState } from './useProgression';
 
 export { useWarTheater } from './useWarTheater';
 export { useNow } from './useNow';

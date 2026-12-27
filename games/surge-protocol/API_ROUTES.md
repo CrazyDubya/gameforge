@@ -557,6 +557,7 @@ Do one thing. A turn is one move and one action; the enemies answer when both ar
 | `{ "type": "ITEM", "itemId": "..." }` | Use a healing item from `items` |
 | `{ "type": "AIM" }` | +3 on your next attack |
 | `{ "type": "GUARD" }` | Harder to hit until your next turn |
+| `{ "type": "ABILITY" }` | Your track's ability, once per fight. Does not use up the action |
 | `{ "type": "FLEE" }` | Try to get away (`fleeChance`) |
 | `{ "type": "END" }` | Let the enemies go |
 
@@ -658,10 +659,36 @@ Errors: `SHOP_LOCKED`, `NOT_IN_STOCK`, `SOLD_OUT`, `TIER_REQUIREMENT`,
 
 ---
 
+## Progression
+
+All need a login with a selected character and work on that character. Every
+route returns the whole state.
+
+| Route | What it does |
+|---|---|
+| `GET /api/progression` | Tier, XP, points left, skills, attributes, tracks |
+| `POST /api/progression/skills/:code` | Train a skill one level for one skill point |
+| `POST /api/progression/attributes/:code` | Raise an attribute by one for one attribute point |
+| `POST /api/progression/track` | `{ "trackId": "track-vector" }`, once, from Tier 3 |
+| `POST /api/progression/specialization` | `{ "specializationId": "spec-pilot" }`, once, from Tier 6 |
+
+- Lifetime XP sets the tier (`TIER_XP` in `src/game/progression.ts`). Each tier
+  gives the points in `tier_definitions`.
+- Points left are computed (given minus trained), never stored. A new courier's
+  first skill level is free.
+- A skill cannot be higher than the tier. Attributes stop at 10. Each point of
+  Endurance adds 10 health.
+- A track and its specialization add to skill checks (`skill_bonuses`). The track
+  also gives one fight ability (`src/game/combat/abilities.ts`).
+
+Errors: `NO_POINTS`, `AT_LIMIT`, `NO_USE`, `TIER_REQUIREMENT`, `ALREADY_CHOSEN`.
+
+---
+
 ## Unfinished sections
 
-`abilities`, `achievements`, `analytics`, `contracts`, `dialogue`, `drones`,
-`npcs`, `procedural`, `progression`, `settings`, `story` and `worldstate` answer
+`achievements`, `analytics`, `contracts`, `dialogue`, `drones`,
+`npcs`, `procedural`, `settings`, `story` and `worldstate` answer
 404. Most of their routes take any character's id without a login. They stay off
 until each one is reviewed; the list is `UNFINISHED` in `src/index.ts`. Setting
 `UNFINISHED_API=on` turns them on for tests. Do not set it on a deployed Worker.

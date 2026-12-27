@@ -18,6 +18,7 @@ import type {
   MissionStatus,
   ReputationTier,
 } from './types';
+import { tierForXp } from '../game/progression';
 import { getReputationTier, MAX_REPUTATION, MIN_REPUTATION, tierSql } from '../game/factions';
 
 // =============================================================================
@@ -287,25 +288,20 @@ export async function addCharacterXP(
   }
 
   const newXP = character.current_xp + xpAmount;
-  const newLifetimeXP = character.lifetime_xp + xpAmount;
-
-  // Check tier thresholds (simplified - should use tier_definitions table)
-  const tierThresholds = [0, 100, 250, 500, 1000, 2000, 4000, 8000, 16000, 32000];
-  const earnedTier = tierThresholds.filter((threshold) => newLifetimeXP >= threshold).length;
-  const newTier = Math.max(character.current_tier, earnedTier); // never demote
+  const newTier = Math.max(character.current_tier, tierForXp(character.lifetime_xp + xpAmount)); // never demote
 
   const tierUp = newTier > character.current_tier;
 
   await db
     .prepare(
       `UPDATE characters
-       SET current_xp = ?,
-           lifetime_xp = ?,
-           current_tier = ?,
+       SET current_xp = current_xp + ?,
+           lifetime_xp = lifetime_xp + ?,
+           current_tier = MAX(current_tier, ?),
            updated_at = datetime('now')
        WHERE id = ?`
     )
-    .bind(newXP, newLifetimeXP, newTier, characterId)
+    .bind(xpAmount, xpAmount, newTier, characterId)
     .run();
 
   return { newXP, tierUp, newTier };
@@ -856,6 +852,25 @@ export interface SkillCheckData {
  * Get all data needed for a skill check.
  * Includes skill level, attribute modifier, equipment bonuses, and condition penalties.
  */
+/** Skill bonuses from the character's track and specialization, by skill code. */
+export async function getTrackBonuses(db: D1Database, characterId: string): Promise<Record<string, number>> {
+  const row = await db
+    .prepare(
+      `SELECT t.skill_bonuses AS track, s.skill_bonuses AS specialization FROM characters c
+       LEFT JOIN tracks t ON t.id = c.track_id LEFT JOIN specializations s ON s.id = c.specialization_id
+       WHERE c.id = ?`
+    )
+    .bind(characterId)
+    .first<{ track: string | null; specialization: string | null }>();
+  const total: Record<string, number> = {};
+  for (const json of [row?.track, row?.specialization]) {
+    for (const [skill, amount] of Object.entries(JSON.parse(json ?? '{}') as Record<string, number>)) {
+      total[skill] = (total[skill] ?? 0) + amount;
+    }
+  }
+  return total;
+}
+
 export async function getSkillCheckData(
   db: D1Database,
   characterId: string,
@@ -967,7 +982,8 @@ export async function getSkillCheckData(
   const conditionPenalty = 0;
 
   // Calculate total bonus
-  const totalBonus = skillLevel + attrModifier + equipmentBonus - conditionPenalty;
+  const trackBonus = (await getTrackBonuses(db, characterId))[skillCode] ?? 0;
+  const totalBonus = skillLevel + trackBonus + attrModifier + equipmentBonus - conditionPenalty;
 
   return {
     skillCode: skillDef.code,

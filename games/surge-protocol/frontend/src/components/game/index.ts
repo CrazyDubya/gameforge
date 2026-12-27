@@ -7,10 +7,6 @@
 export { CharacterStatus, CharacterStatusMini } from './CharacterStatus';
 export type { CharacterStatusProps } from './CharacterStatus';
 
-// Attribute Display
-export { AttributeDisplay, AttributeSummary, DerivedStats } from './AttributeDisplay';
-export type { AttributeDisplayProps, AttributeSummaryProps, DerivedStatsProps } from './AttributeDisplay';
-
 // Augmentation Slots
 export { AugmentationSlots } from './AugmentationSlots';
 export type { AugmentationSlotsProps } from './AugmentationSlots';

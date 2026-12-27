@@ -152,9 +152,16 @@ async function desktop(browser) {
   await page.goto(`${UI}/missions`);
   await shot(page, 'app-missions', 'Medical Run to Hollows Clinic');
   await page.goto(`${UI}/character`);
-  await shot(page, 'app-character', 'Velocity');
+  await shot(page, 'app-character', 'Being harder to hit');
   await tab(/^skills/i);
-  await shot(page, 'app-character-skills', 'Streetwise');
+  await page.getByRole('button', { name: 'Train Hacking' }).click();
+  await page.getByText('Hacking went up').waitFor();
+  await shot(page, 'app-character-skills', '1 skill point to spend.');
+  await tab(/^track/i);
+  await shot(page, 'app-character-track', 'Speed is survival');
+  await page.getByRole('button', { name: 'Choose Sentinel' }).click();
+  await page.getByRole('button', { name: 'Yes, for good' }).click();
+  await shot(page, 'app-character-track-chosen', 'Bulwark');
   await tab(/^augment/i);
   await shot(page, 'app-character-augmentations', /augment/i);
   await tab(/^factions/i);

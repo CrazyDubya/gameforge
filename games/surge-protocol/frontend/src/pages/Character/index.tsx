@@ -5,19 +5,15 @@
  */
 
 import { useState } from 'preact/hooks';
-import type { Character as CharacterType, Augmentation } from '@/types';
+import type { Augmentation } from '@/types';
 import { Card, Skeleton } from '@components/ui';
 import {
-  AttributeDisplay,
-  DerivedStats,
   AugmentationSlots,
   ReputationDisplay,
 } from '@components/game';
-import { useCharacterData } from '@/hooks';
+import { useCharacterData, useProgression } from '@/hooks';
 import {
   character,
-  attributes,
-  skills,
   factions,
   equipped,
   conditions,
@@ -26,9 +22,10 @@ import {
   totalCredits,
   xpToNextTier,
 } from '@/stores/characterStore';
+import { AttributesTab, SkillsTab, TrackTab } from './Growth';
 import styles from './Character.module.css';
 
-type TabType = 'attributes' | 'skills' | 'augmentations' | 'factions';
+type TabType = 'attributes' | 'skills' | 'track' | 'augmentations' | 'factions';
 
 export function Character() {
   const [activeTab, setActiveTab] = useState<TabType>('attributes');
@@ -36,17 +33,10 @@ export function Character() {
   // Load data via hook
   const { isLoading, error, refresh } = useCharacterData();
 
+  const growth = useProgression();
+
   // Get character data from store
   const char = character.value;
-
-  // Transform attributes for component
-  const attributeData: CharacterType['attributes'] = {
-    reflex: getAttributeValue('AGI'),
-    tech: getAttributeValue('INT'),
-    cool: getAttributeValue('PRE'),
-    body: getAttributeValue('PWR'),
-    empathy: getAttributeValue('EMP'),
-  };
 
   const xpToNext = xpToNextTier.value;
   const xpPercent = Math.min(100, ((char?.currentXp || 0) / xpToNext) * 100);
@@ -183,6 +173,12 @@ export function Character() {
             Skills
           </button>
           <button
+            class={`${styles.tab} ${activeTab === 'track' ? styles.active : ''}`}
+            onClick={() => setActiveTab('track')}
+          >
+            Track
+          </button>
+          <button
             class={`${styles.tab} ${activeTab === 'augmentations' ? styles.active : ''}`}
             onClick={() => setActiveTab('augmentations')}
           >
@@ -196,61 +192,9 @@ export function Character() {
           </button>
         </div>
 
-        {/* Attributes Tab */}
-        {activeTab === 'attributes' && (
-          <>
-            <section class={styles.section}>
-              <h2 class={styles.sectionTitle}>Core Attributes</h2>
-              {attributes.value.length > 0 ? (
-                <div class={styles.attributeGrid}>
-                  {attributes.value.map((attr) => (
-                    <div key={attr.code} class={styles.attributeCard}>
-                      <span class={styles.attrCode}>{attr.code}</span>
-                      <span class={styles.attrValue}>{attr.value}</span>
-                      <span class={styles.attrName}>{attr.name}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <AttributeDisplay attributes={attributeData} layout="grid" showDescriptions />
-              )}
-            </section>
-
-            <section class={styles.section}>
-              <h2 class={styles.sectionTitle}>Derived Stats</h2>
-              <DerivedStats attributes={attributeData} />
-            </section>
-          </>
-        )}
-
-        {/* Skills Tab */}
-        {activeTab === 'skills' && (
-          <section class={styles.section}>
-            <h2 class={styles.sectionTitle}>Skills</h2>
-            {skills.value.length > 0 ? (
-              <div class={styles.skillGrid}>
-                {skills.value.map((skill) => (
-                  <div key={skill.code} class={styles.skillCard}>
-                    <span class={styles.skillName}>{skill.name}</span>
-                    <div class={styles.skillLevel}>
-                      {Array.from({ length: 10 }).map((_, i) => (
-                        <span
-                          key={i}
-                          class={`${styles.skillPip} ${i < skill.level ? styles.filled : ''}`}
-                        />
-                      ))}
-                    </div>
-                    <span class={styles.skillValue}>{skill.level}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Card variant="outlined" padding="md">
-                <p class={styles.emptyState}>No skills data available</p>
-              </Card>
-            )}
-          </section>
-        )}
+        {activeTab === 'attributes' && <AttributesTab state={growth} />}
+        {activeTab === 'skills' && <SkillsTab state={growth} />}
+        {activeTab === 'track' && <TrackTab state={growth} />}
 
         {/* Augmentations Tab */}
         {activeTab === 'augmentations' && (
@@ -346,7 +290,7 @@ export function Character() {
           <section class={styles.section}>
             <h3 class={styles.sectionTitle}>Algorithm Status</h3>
             <ReputationDisplay
-              algorithmRep={char.carrierRating}
+              algorithmRep={Math.round(char.carrierRating * 20)}
               streetRep={0}
               corpRep={0}
             />
@@ -378,10 +322,4 @@ export function Character() {
       </aside>
     </div>
   );
-}
-
-// Helper to get attribute value by code
-function getAttributeValue(code: string): number {
-  const attr = attributes.value.find((a) => a.code === code);
-  return attr?.value ?? 5;
 }

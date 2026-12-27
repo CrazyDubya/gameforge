@@ -12,7 +12,6 @@ import { authRoutes } from './api/auth';
 import { characterRoutes } from './api/character';
 import { missionRoutes } from './api/mission';
 import { factionRoutes } from './api/faction';
-import { skillRoutes } from './api/skills';
 import { worldRoutes } from './api/world';
 import { itemRoutes } from './api/items';
 import { augmentationRoutes } from './api/augmentations';
@@ -27,7 +26,6 @@ import { npcRoutes } from './api/npc';
 import { dialogueRoutes } from './api/dialogue';
 import { achievementRoutes } from './api/achievements';
 import { storyRoutes } from './api/story';
-import { abilityRoutes } from './api/abilities';
 import { progressionRoutes } from './api/progression';
 import { droneRoutes } from './api/drones';
 import { contractRoutes } from './api/contracts';
@@ -99,8 +97,8 @@ app.route('/internal/admin', adminRoutes);
 // without a login, and some change the world for everyone. They stay off until
 // they are reviewed; remove a section from this list to open it.
 const UNFINISHED = [
-  'abilities', 'achievements', 'analytics', 'contracts', 'dialogue', 'drones', 'npcs',
-  'procedural', 'progression', 'settings', 'story', 'worldstate',
+  'achievements', 'analytics', 'contracts', 'dialogue', 'drones', 'npcs',
+  'procedural', 'settings', 'story', 'worldstate',
 ];
 for (const section of UNFINISHED) {
   app.use(`/api/${section}/*`, async (c, next) => (c.env.UNFINISHED_API === 'on' ? next() : c.notFound()));
@@ -111,7 +109,6 @@ app.route('/api/auth', authRoutes);
 app.route('/api/characters', characterRoutes);
 app.route('/api/missions', missionRoutes);
 app.route('/api/factions', factionRoutes);
-app.route('/api/skills', skillRoutes);
 app.route('/api/world', worldRoutes);
 app.route('/api/items', itemRoutes);
 app.route('/api/augmentations', augmentationRoutes);
@@ -126,9 +123,6 @@ app.route('/api/achievements', achievementRoutes);
 
 // Story and narrative routes
 app.route('/api/story', storyRoutes);
-
-// Abilities and skills routes
-app.route('/api/abilities', abilityRoutes);
 
 // Character progression routes (tracks, specializations, tiers, XP)
 app.route('/api/progression', progressionRoutes);

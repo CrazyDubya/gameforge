@@ -114,6 +114,12 @@ function Streets({ overview, busy, onStart, onPatchUp }: StreetsProps) {
                 <strong>Armor {courier.armor}</strong>
                 <span class={styles.muted}>Taken off every hit</span>
               </li>
+              {courier.ability && (
+                <li>
+                  <strong>{courier.ability.name}</strong>
+                  <span class={styles.muted}>{courier.ability.description} Once per fight.</span>
+                </li>
+              )}
               {items.map((item) => (
                 <li key={item.id}>
                   <strong>
@@ -244,6 +250,17 @@ function Arena({ fight, busy, onAct, onClose }: ArenaProps) {
                 <Button size="sm" variant="secondary" disabled={!canAct} onClick={() => onAct({ type: 'GUARD' })}>
                   Guard
                 </Button>
+                {fight.ability && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || fight.ability.problem !== null}
+                    aria-label={`${fight.ability.name}: ${fight.ability.problem ?? fight.ability.description}`}
+                    onClick={() => onAct({ type: 'ABILITY' })}
+                  >
+                    {fight.ability.name}
+                  </Button>
+                )}
                 {fight.items.map((item) => (
                   <Button
                     key={item.id}
@@ -265,6 +282,7 @@ function Arena({ fight, busy, onAct, onClose }: ArenaProps) {
                 </Button>
               </div>
               <p class={styles.muted}>
+                {fight.ability && !fight.ability.used && `${fight.ability.name}, once per fight: ${fight.ability.description} `}
                 Aim makes your next attack easier to land. Guard makes you harder to hit until your next turn.
                 {fight.isMission && ' Running costs 10% of the cargo, and losing costs 25%.'}
               </p>

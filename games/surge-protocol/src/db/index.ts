@@ -56,5 +56,6 @@ export {
 
   // Skill Checks
   getSkillCheckData,
+  getTrackBonuses,
   type SkillCheckData,
 } from './queries';

@@ -82,7 +82,9 @@ export function CurrentMission() {
             </p>
           )}
           {payout.tierUp && (
-            <p class={styles.tierUp}>You reached Tier {payout.newTier}. New missions are open.</p>
+            <p class={styles.tierUp}>
+              You reached Tier {payout.newTier}. New missions are open, and you have <Link href="/character">points to spend</Link>.
+            </p>
           )}
           <Button variant="secondary" size="sm" onClick={() => (lastPayout.value = null)}>
             Continue
