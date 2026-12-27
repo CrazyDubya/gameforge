@@ -53,10 +53,6 @@ if [ -d "$ROOT_DIR/migrations" ]; then
     for file in "$ROOT_DIR"/migrations/*.sql; do
         if [ -f "$file" ]; then
             filename=$(basename "$file")
-            # Skip helper scripts like apply_all.sql
-            if [[ $filename == "apply_all.sql" ]]; then
-                continue
-            fi
             if ! [[ $filename =~ ^[0-9]{4}_ ]]; then
                 echo -e "${RED}[ERROR]${NC} Invalid migration filename: $filename"
                 echo "  Migration files must start with 4 digits (e.g., 0001_name.sql)"

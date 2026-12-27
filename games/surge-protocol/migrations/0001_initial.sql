@@ -1,6 +1,11 @@
--- SURGE PROTOCOL: Database Schema Migration
--- Part 1: Setup and Enum Tables
--- Generated from schema documentation
+-- SURGE PROTOCOL: the whole database
+--
+-- One file, because nothing had launched when it was written. Once players have
+-- data, do not edit it: add 0002_name.sql with the change instead.
+
+-- ############################################################
+-- SETUP AND ENUMS
+-- ############################################################
 
 -- Enable foreign keys
 PRAGMA foreign_keys = ON;
@@ -15,7 +20,8 @@ CREATE TABLE IF NOT EXISTS enum_sex_type (
     value TEXT PRIMARY KEY
 );
 INSERT OR IGNORE INTO enum_sex_type (value) VALUES
-    ('MALE'), ('FEMALE'), ('INTERSEX'), ('NONE');
+    ('MALE'), ('FEMALE'), ('INTERSEX'), ('NONE'),
+    ('NONBINARY'), ('SYNTHETIC'), ('UNKNOWN');
 
 CREATE TABLE IF NOT EXISTS enum_blood_type (
     value TEXT PRIMARY KEY
@@ -116,7 +122,7 @@ CREATE TABLE IF NOT EXISTS enum_mission_status (
 INSERT OR IGNORE INTO enum_mission_status (value) VALUES
     ('AVAILABLE'), ('ACCEPTED'), ('IN_PROGRESS'), ('CARGO_ACQUIRED'), ('EN_ROUTE'),
     ('AT_DESTINATION'), ('COMPLETED_SUCCESS'), ('COMPLETED_PARTIAL'), ('FAILED'),
-    ('ABANDONED'), ('EXPIRED');
+    ('ABANDONED'), ('EXPIRED'), ('COMPLETED');
 
 CREATE TABLE IF NOT EXISTS enum_cargo_type (
     value TEXT PRIMARY KEY
@@ -175,7 +181,7 @@ CREATE TABLE IF NOT EXISTS enum_reputation_tier (
 );
 INSERT OR IGNORE INTO enum_reputation_tier (value) VALUES
     ('EXALTED'), ('REVERED'), ('HONORED'), ('FRIENDLY'), ('NEUTRAL'),
-    ('UNFRIENDLY'), ('HOSTILE'), ('HATED'), ('NEMESIS');
+    ('UNFRIENDLY'), ('HOSTILE'), ('HATED'), ('NEMESIS'), ('ALLIED');
 
 -- Combat Enums
 CREATE TABLE IF NOT EXISTS enum_condition_type (
@@ -285,9 +291,10 @@ CREATE TABLE IF NOT EXISTS enum_drone_state (
 INSERT OR IGNORE INTO enum_drone_state (value) VALUES
     ('STORED'), ('DEPLOYED'), ('HOVERING'), ('MOVING'), ('ATTACKING'), ('DEFENDING'),
     ('RETURNING'), ('CHARGING'), ('DAMAGED'), ('DESTROYED'), ('LOST'), ('HIJACKED');
--- SURGE PROTOCOL: Database Schema Migration
--- Part 2: Core Character System
--- Tables: characters, attributes, tracks, specializations, tiers
+
+-- ############################################################
+-- CORE CHARACTER
+-- ############################################################
 
 -- ============================================
 -- ATTRIBUTE DEFINITIONS
@@ -498,7 +505,6 @@ CREATE TABLE IF NOT EXISTS characters (
     home_location_id TEXT,
 
     -- Status
-    active_vehicle_id TEXT REFERENCES character_vehicles(id),
     is_active INTEGER DEFAULT 1, -- BOOLEAN
     is_dead INTEGER DEFAULT 0, -- BOOLEAN
     death_timestamp TEXT,
@@ -506,7 +512,9 @@ CREATE TABLE IF NOT EXISTS characters (
 
     -- Meta
     total_playtime_seconds INTEGER DEFAULT 0,
-    last_played TEXT
+    last_played TEXT,
+
+    active_vehicle_id TEXT REFERENCES character_vehicles(id)
 );
 
 -- ============================================
@@ -664,9 +672,10 @@ CREATE INDEX IF NOT EXISTS idx_characters_tier ON characters(current_tier);
 CREATE INDEX IF NOT EXISTS idx_character_attributes_char ON character_attributes(character_id);
 CREATE INDEX IF NOT EXISTS idx_specializations_track ON specializations(track_id);
 CREATE INDEX IF NOT EXISTS idx_character_memories_char ON character_memories(character_id);
--- SURGE PROTOCOL: Database Schema Migration
--- Part 3: Augmentation System
--- Tables: body_locations, augments, humanity
+
+-- ############################################################
+-- AUGMENTATION
+-- ############################################################
 
 -- ============================================
 -- BODY LOCATIONS
@@ -978,9 +987,10 @@ CREATE INDEX IF NOT EXISTS idx_char_augments_char ON character_augments(characte
 CREATE INDEX IF NOT EXISTS idx_char_augments_def ON character_augments(augment_definition_id);
 CREATE INDEX IF NOT EXISTS idx_humanity_events_char ON humanity_events(character_id);
 CREATE INDEX IF NOT EXISTS idx_body_locations_parent ON body_locations(parent_location_id);
--- SURGE PROTOCOL: Database Schema Migration
--- Part 4: Skills, Abilities & Equipment
--- Tables: skills, abilities, items, weapons, armor, vehicles, drones
+
+-- ############################################################
+-- SKILLS AND EQUIPMENT
+-- ############################################################
 
 -- ============================================
 -- SKILL DEFINITIONS
@@ -1707,9 +1717,10 @@ CREATE INDEX IF NOT EXISTS idx_char_inventory_equipped ON character_inventory(eq
 CREATE INDEX IF NOT EXISTS idx_char_vehicles_char ON character_vehicles(character_id);
 CREATE INDEX IF NOT EXISTS idx_char_drones_char ON character_drones(character_id);
 CREATE INDEX IF NOT EXISTS idx_weapon_defs_class ON weapon_definitions(weapon_class);
--- SURGE PROTOCOL: Database Schema Migration
--- Part 5: Missions, World Geography, NPCs & Factions
--- Tables: missions, locations, npcs, factions
+
+-- ############################################################
+-- MISSIONS, WORLD, NPCS AND FACTIONS
+-- ############################################################
 
 -- ============================================
 -- REGIONS
@@ -2163,7 +2174,6 @@ CREATE TABLE IF NOT EXISTS mission_definitions (
     required_skills TEXT, -- JSON
     required_equipment TEXT, -- JSON
     required_vehicle_class TEXT REFERENCES enum_vehicle_class(value),
-    distance_km REAL DEFAULT NULL,
     required_reputation TEXT, -- JSON
     prerequisite_missions TEXT, -- JSON
 
@@ -2193,7 +2203,9 @@ CREATE TABLE IF NOT EXISTS mission_definitions (
     hidden_until_discovered INTEGER DEFAULT 0, -- BOOLEAN
 
     created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now'))
+    updated_at TEXT DEFAULT (datetime('now')),
+
+    distance_km REAL DEFAULT NULL
 );
 
 -- ============================================
@@ -2303,10 +2315,6 @@ CREATE TABLE IF NOT EXISTS character_missions (
     current_objective_id TEXT REFERENCES mission_objectives(id),
 
     -- Location
-    started_at TEXT,
-    time_limit_minutes INTEGER,
-    current_state TEXT, -- JSON
-    customer_rating INTEGER,
     actual_origin_id TEXT REFERENCES locations(id),
     actual_destination_id TEXT REFERENCES locations(id),
     current_waypoint_index INTEGER DEFAULT 0,
@@ -2342,7 +2350,13 @@ CREATE TABLE IF NOT EXISTS character_missions (
     time_elapsed_seconds INTEGER DEFAULT 0,
     fuel_consumed REAL DEFAULT 0,
     choices_made TEXT, -- JSON
-    narrative_flags_set TEXT -- JSON
+    narrative_flags_set TEXT, -- JSON
+
+    -- The run in progress
+    started_at TEXT,
+    time_limit_minutes INTEGER,
+    current_state TEXT, -- JSON
+    customer_rating INTEGER
 );
 
 -- ============================================
@@ -2368,9 +2382,10 @@ CREATE INDEX IF NOT EXISTS idx_mission_defs_tier ON mission_definitions(tier_req
 CREATE INDEX IF NOT EXISTS idx_mission_objs_mission ON mission_objectives(mission_definition_id);
 CREATE INDEX IF NOT EXISTS idx_char_missions_char ON character_missions(character_id);
 CREATE INDEX IF NOT EXISTS idx_char_missions_status ON character_missions(status);
--- SURGE PROTOCOL: Database Schema Migration
--- Part 6: Economy, Contracts & Black Market
--- Tables: currencies, finances, contracts, debts, black market
+
+-- ############################################################
+-- ECONOMY
+-- ############################################################
 
 -- ============================================
 -- CURRENCY DEFINITIONS
@@ -2834,9 +2849,10 @@ CREATE INDEX IF NOT EXISTS idx_debts_char ON debts(character_id);
 CREATE INDEX IF NOT EXISTS idx_debts_status ON debts(status);
 CREATE INDEX IF NOT EXISTS idx_bm_contacts_loc ON black_market_contacts(location_id);
 CREATE INDEX IF NOT EXISTS idx_bm_trans_char ON black_market_transactions(character_id);
--- SURGE PROTOCOL: Database Schema Migration
--- Part 7: Combat System & Status Effects
--- Tables: combat, conditions, addictions, cyberpsychosis
+
+-- ############################################################
+-- COMBAT
+-- ############################################################
 
 -- ============================================
 -- DAMAGE TYPE DEFINITIONS
@@ -3295,9 +3311,10 @@ CREATE INDEX IF NOT EXISTS idx_condition_defs_type ON condition_definitions(cond
 CREATE INDEX IF NOT EXISTS idx_char_conditions_char ON character_conditions(character_id);
 CREATE INDEX IF NOT EXISTS idx_char_addictions_char ON character_addictions(character_id);
 CREATE INDEX IF NOT EXISTS idx_cyberpsychosis_char ON cyberpsychosis_episodes(character_id);
--- SURGE PROTOCOL: Database Schema Migration
--- Part 8: Narrative, Dialogue & Quest Systems
--- Tables: story_arcs, dialogue, quests, achievements
+
+-- ############################################################
+-- NARRATIVE
+-- ############################################################
 
 -- ============================================
 -- STORY ARCS
@@ -3975,9 +3992,10 @@ CREATE INDEX IF NOT EXISTS idx_char_quests_char ON character_quests(character_id
 CREATE INDEX IF NOT EXISTS idx_char_quests_status ON character_quests(status);
 CREATE INDEX IF NOT EXISTS idx_achievement_defs_category ON achievement_definitions(category);
 CREATE INDEX IF NOT EXISTS idx_char_achievements_char ON character_achievements(character_id);
--- SURGE PROTOCOL: Database Schema Migration
--- Part 9: Persistence, Social Systems & Analytics
--- Tables: saves, profiles, crews, leaderboards, analytics
+
+-- ############################################################
+-- PERSISTENCE AND SOCIAL
+-- ############################################################
 
 -- ============================================
 -- SAVE GAMES
@@ -4830,8 +4848,184 @@ CREATE INDEX IF NOT EXISTS idx_analytics_events_session ON analytics_events(sess
 CREATE INDEX IF NOT EXISTS idx_play_sessions_player ON play_sessions(player_id);
 CREATE INDEX IF NOT EXISTS idx_translations_string ON translations(string_id);
 CREATE INDEX IF NOT EXISTS idx_translations_lang ON translations(language_code);
--- SURGE PROTOCOL: Seed Data
--- Initial data for game configuration and definitions
+
+-- ############################################################
+-- THE ALGORITHM
+-- ############################################################
+
+-- Algorithm messages sent to characters
+CREATE TABLE IF NOT EXISTS algorithm_messages (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  tone TEXT NOT NULL CHECK (tone IN ('neutral', 'approving', 'disappointed', 'urgent', 'cryptic', 'threatening')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  acknowledged INTEGER NOT NULL DEFAULT 0,
+  acknowledged_at TEXT,
+  response_variant TEXT CHECK (response_variant IN ('compliant', 'questioning', 'defiant', 'silent')),
+  response_text TEXT,
+  source TEXT NOT NULL DEFAULT 'system',
+  metadata TEXT DEFAULT '{}'
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_messages_character ON algorithm_messages(character_id);
+CREATE INDEX IF NOT EXISTS idx_algorithm_messages_unack ON algorithm_messages(character_id, acknowledged) WHERE acknowledged = 0;
+
+-- Character's standing with the Algorithm
+CREATE TABLE IF NOT EXISTS algorithm_standing (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  algorithm_rep INTEGER NOT NULL DEFAULT 50,
+  trust_level INTEGER NOT NULL DEFAULT 1,
+  compliance_rate REAL NOT NULL DEFAULT 50.0,
+  total_messages INTEGER NOT NULL DEFAULT 0,
+  days_connected INTEGER NOT NULL DEFAULT 1,
+  last_interaction TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Algorithm reputation changes log
+CREATE TABLE IF NOT EXISTS algorithm_rep_changes (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_rep_changes_character ON algorithm_rep_changes(character_id);
+
+-- Algorithm directives (objectives/commands)
+CREATE TABLE IF NOT EXISTS algorithm_directives (
+  id TEXT PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 0,
+  completed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT,
+  completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_algorithm_directives_character ON algorithm_directives(character_id);
+CREATE INDEX IF NOT EXISTS idx_algorithm_directives_active ON algorithm_directives(character_id, completed, expires_at);
+
+-- ############################################################
+-- ACCOUNTS AND FACTION WARS
+-- ############################################################
+
+-- Login accounts (src/api/auth, src/middleware/admin.ts).
+-- characters.player_id holds users.id.
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  display_name TEXT,
+  role TEXT NOT NULL DEFAULT 'USER',
+  is_active INTEGER NOT NULL DEFAULT 1, -- BOOLEAN
+  last_login TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Wars between factions (src/api/faction)
+CREATE TABLE IF NOT EXISTS faction_wars (
+  id TEXT PRIMARY KEY,
+  attacker_faction_id TEXT NOT NULL REFERENCES factions(id),
+  defender_faction_id TEXT NOT NULL REFERENCES factions(id),
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  attacker_score INTEGER NOT NULL DEFAULT 0,
+  defender_score INTEGER NOT NULL DEFAULT 0,
+  winner_faction_id TEXT REFERENCES factions(id),
+  durable_object_id TEXT,
+  started_at TEXT DEFAULT (datetime('now')),
+  ends_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+
+  name TEXT,
+  briefing TEXT,
+  victory_score INTEGER NOT NULL DEFAULT 1000,
+  last_tick_at TEXT, -- when the factions' own forces last scored
+  ended_at TEXT,
+  settlement_id TEXT -- set once, by the request that ends the war
+);
+
+CREATE INDEX IF NOT EXISTS idx_faction_wars_status ON faction_wars(status);
+
+-- A district both sides want. The first to reach target_points takes it.
+CREATE TABLE IF NOT EXISTS war_objectives (
+    id TEXT PRIMARY KEY,
+    war_id TEXT NOT NULL REFERENCES faction_wars(id) ON DELETE CASCADE,
+    sequence_order INTEGER NOT NULL DEFAULT 0,
+    region_id TEXT REFERENCES regions(id),
+    target_points INTEGER NOT NULL DEFAULT 200,
+    bonus_points INTEGER NOT NULL DEFAULT 100,
+    attacker_points INTEGER NOT NULL DEFAULT 0,
+    defender_points INTEGER NOT NULL DEFAULT 0,
+    captured_by_faction_id TEXT REFERENCES factions(id),
+    captured_at TEXT,
+    captured_with TEXT -- the war_contributions row that took it
+);
+CREATE INDEX IF NOT EXISTS idx_war_objectives_war ON war_objectives(war_id, sequence_order);
+
+CREATE TABLE IF NOT EXISTS war_contributions (
+    id TEXT PRIMARY KEY,
+    war_id TEXT NOT NULL REFERENCES faction_wars(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    faction_id TEXT NOT NULL REFERENCES factions(id),
+    objective_id TEXT REFERENCES war_objectives(id) ON DELETE SET NULL,
+    contribution_type TEXT NOT NULL,
+    points INTEGER NOT NULL DEFAULT 0, -- 0 for an operation that failed
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_war_contributions_war ON war_contributions(war_id, faction_id);
+CREATE INDEX IF NOT EXISTS idx_war_contributions_character ON war_contributions(character_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_war_contributions_time ON war_contributions(created_at);
+
+-- ############################################################
+-- MISSION RUNS
+-- ############################################################
+
+-- A character can only be on one mission at a time
+CREATE UNIQUE INDEX IF NOT EXISTS idx_char_missions_one_active
+    ON character_missions(character_id) WHERE status IN ('ACCEPTED', 'IN_PROGRESS');
+
+CREATE TABLE IF NOT EXISTS mission_checkpoints (
+    id TEXT PRIMARY KEY,
+    mission_instance_id TEXT NOT NULL REFERENCES character_missions(id) ON DELETE CASCADE,
+    sequence_order INTEGER NOT NULL DEFAULT 0,
+    checkpoint_type TEXT NOT NULL,
+    title TEXT,
+    description TEXT,
+    checkpoint_data TEXT, -- JSON
+    is_optional INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
+    is_completed INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mission_checkpoints_instance
+    ON mission_checkpoints(mission_instance_id, sequence_order);
+
+CREATE TABLE IF NOT EXISTS mission_log (
+    id TEXT PRIMARY KEY,
+    mission_instance_id TEXT NOT NULL REFERENCES character_missions(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    event_data TEXT, -- JSON
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_mission_log_instance ON mission_log(mission_instance_id);
+
+-- ############################################################
+-- VEHICLE CATALOG INDEXES
+-- ############################################################
+
+CREATE INDEX IF NOT EXISTS idx_vehicle_defs_class ON vehicle_definitions(vehicle_class);
+CREATE INDEX IF NOT EXISTS idx_vehicle_defs_tier ON vehicle_definitions(required_tier);
+CREATE INDEX IF NOT EXISTS idx_vehicle_defs_price ON vehicle_definitions(base_price);
+
+-- ############################################################
+-- SEED DATA
+-- ############################################################
 
 -- ============================================
 -- ATTRIBUTE DEFINITIONS
@@ -4923,17 +5117,27 @@ INSERT OR IGNORE INTO currency_definitions (id, code, name, symbol, description,
 -- FACTIONS
 -- ============================================
 
-INSERT OR IGNORE INTO factions (id, code, name, short_name, tagline, faction_type, alignment_corporate, alignment_law, joinable_by_player, colors_primary) VALUES
-('fact-omni', 'OMNI', 'Omnideliver Corporation', 'Omni', 'Always On Time', 'MEGACORP', 100, 50, 0, '#FF6600'),
-('fact-network', 'NETWORK', 'The Network', 'Network', 'All Nodes Connected', 'COLLECTIVE', 80, 30, 0, '#00FFFF'),
-('fact-union', 'UNION', 'Courier''s Union', 'Union', 'Solidarity Forever', 'GUILD', -20, 20, 1, '#FF0000'),
-('fact-circuit', 'CIRCUIT', 'Shadow Circuit', 'Circuit', 'What You Need, When You Need It', 'SYNDICATE', -80, -60, 1, '#8B00FF'),
-('fact-collective', 'COLLECTIVE', 'Collective Flesh', 'Collective', 'Transcend the Meat', 'CULT', -100, -80, 0, '#00FF00'),
-('fact-trauma', 'TRAUMA', 'Trauma Team International', 'Trauma', 'Your Life Is Our Priority', 'CORPORATION', 60, 70, 0, '#FF0000'),
-('fact-ncpd', 'NCPD', 'Metro Police Department', 'NCPD', 'To Protect and Serve', 'LAW_ENFORCEMENT', 30, 100, 0, '#0000FF'),
-('fact-tigers', 'TIGERS', 'Chrome Tigers', 'Tigers', 'Strength Through Steel', 'GANG', -50, -70, 1, '#FFD700'),
-('fact-saints', 'SAINTS', 'Digital Saints', 'Saints', 'Free the Data', 'MOVEMENT', -60, -20, 1, '#FFFFFF'),
-('fact-ascend', 'ASCEND', 'Church of Ascension', 'Ascension', 'The Algorithm Provides', 'CULT', 40, 10, 0, '#GOLD');
+INSERT OR IGNORE INTO factions (id, code, name, short_name, tagline, faction_type, alignment_corporate, alignment_law, joinable_by_player, colors_primary, military_power, allied_factions, enemy_factions, description) VALUES
+('fact-omni', 'OMNI', 'Omnideliver Corporation', 'Omni', 'Always On Time', 'MEGACORP', 100, 50, 0, '#FF6600', 70, '["fact-network","fact-ncpd"]', '["fact-union","fact-circuit"]',
+    'Your employer, and everyone else''s. Omnideliver moves nine packages in ten and would like the tenth.'),
+('fact-network', 'NETWORK', 'The Network', 'Network', 'All Nodes Connected', 'COLLECTIVE', 80, 30, 0, '#00FFFF', 45, '["fact-omni","fact-ascend"]', '["fact-saints"]',
+    'They own the cables, the towers and the quiet between calls. Nothing connects without them.'),
+('fact-union', 'UNION', 'Courier''s Union', 'Union', 'Solidarity Forever', 'GUILD', -20, 20, 1, '#FF0000', 45, '["fact-saints"]', '["fact-omni"]',
+    'Couriers who read their contracts. They want breaks, helmets, and a rating system with an appeal button.'),
+('fact-circuit', 'CIRCUIT', 'Shadow Circuit', 'Circuit', 'What You Need, When You Need It', 'SYNDICATE', -80, -60, 1, '#8B00FF', 60, '["fact-saints"]', '["fact-tigers","fact-ncpd","fact-omni"]',
+    'Smugglers with a reputation for delivering. If it has no paperwork, they have a price for it.'),
+('fact-collective', 'COLLECTIVE', 'Collective Flesh', 'Collective', 'Transcend the Meat', 'CULT', -100, -80, 0, '#00FF00', 40, '[]', '["fact-trauma","fact-ascend"]',
+    'They call the body a draft. Most people cross the street; some cross it to join.'),
+('fact-trauma', 'TRAUMA', 'Trauma Team International', 'Trauma', 'Your Life Is Our Priority', 'CORPORATION', 60, 70, 0, '#FF0000', 55, '["fact-ncpd"]', '["fact-collective"]',
+    'Paramedics with armour plating. They will save your life, then invoice it.'),
+('fact-ncpd', 'NCPD', 'Metro Police Department', 'NCPD', 'To Protect and Serve', 'LAW_ENFORCEMENT', 30, 100, 0, '#4488FF', 75, '["fact-omni","fact-trauma"]', '["fact-circuit","fact-tigers"]',
+    'Outnumbered, underpaid and heavily armed. They protect the districts that can afford it.'),
+('fact-tigers', 'TIGERS', 'Chrome Tigers', 'Tigers', 'Strength Through Steel', 'GANG', -50, -70, 1, '#FFD700', 65, '[]', '["fact-circuit","fact-ncpd"]',
+    'A street gang that treats chrome as a religion and territory as a sacrament.'),
+('fact-saints', 'SAINTS', 'Digital Saints', 'Saints', 'Free the Data', 'MOVEMENT', -60, -20, 1, '#FFFFFF', 40, '["fact-union","fact-circuit"]', '["fact-network","fact-ascend"]',
+    'Hackers who think every locked file is a hostage. They work at night and leave notes.'),
+('fact-ascend', 'ASCEND', 'Church of Ascension', 'Ascension', 'The Algorithm Provides', 'CULT', 40, 10, 0, '#D4A017', 50, '["fact-network"]', '["fact-saints","fact-collective"]',
+    'They hear the Algorithm and call it scripture. The collection plate takes biometrics.');
 
 -- ============================================
 -- HUMANITY THRESHOLDS
@@ -5041,110 +5245,10 @@ INSERT OR IGNORE INTO condition_definitions (id, code, name, condition_type, sev
 ('cond-enraged', 'ENRAGED', 'Enraged', 'MENTAL', 2, 0, 20),
 ('cond-withdrawal', 'WITHDRAWAL', 'Withdrawal', 'ADDICTION', 3, 0, 3600);
 
--- Algorithm Tables
--- Manages Algorithm messages, responses, standing, and directives
+-- ############################################################
+-- VEHICLES
+-- ############################################################
 
--- Algorithm messages sent to characters
-CREATE TABLE IF NOT EXISTS algorithm_messages (
-  id TEXT PRIMARY KEY,
-  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  content TEXT NOT NULL,
-  tone TEXT NOT NULL CHECK (tone IN ('neutral', 'approving', 'disappointed', 'urgent', 'cryptic', 'threatening')),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  acknowledged INTEGER NOT NULL DEFAULT 0,
-  acknowledged_at TEXT,
-  response_variant TEXT CHECK (response_variant IN ('compliant', 'questioning', 'defiant', 'silent')),
-  response_text TEXT,
-  source TEXT NOT NULL DEFAULT 'system',
-  metadata TEXT DEFAULT '{}'
-);
-
-CREATE INDEX IF NOT EXISTS idx_algorithm_messages_character ON algorithm_messages(character_id);
-CREATE INDEX IF NOT EXISTS idx_algorithm_messages_unack ON algorithm_messages(character_id, acknowledged) WHERE acknowledged = 0;
-
--- Character's standing with the Algorithm
-CREATE TABLE IF NOT EXISTS algorithm_standing (
-  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
-  algorithm_rep INTEGER NOT NULL DEFAULT 50,
-  trust_level INTEGER NOT NULL DEFAULT 1,
-  compliance_rate REAL NOT NULL DEFAULT 50.0,
-  total_messages INTEGER NOT NULL DEFAULT 0,
-  days_connected INTEGER NOT NULL DEFAULT 1,
-  last_interaction TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- Algorithm reputation changes log
-CREATE TABLE IF NOT EXISTS algorithm_rep_changes (
-  id TEXT PRIMARY KEY,
-  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  source TEXT NOT NULL,
-  amount INTEGER NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_algorithm_rep_changes_character ON algorithm_rep_changes(character_id);
-
--- Algorithm directives (objectives/commands)
-CREATE TABLE IF NOT EXISTS algorithm_directives (
-  id TEXT PRIMARY KEY,
-  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  content TEXT NOT NULL,
-  priority INTEGER NOT NULL DEFAULT 0,
-  completed INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  expires_at TEXT,
-  completed_at TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_algorithm_directives_character ON algorithm_directives(character_id);
-CREATE INDEX IF NOT EXISTS idx_algorithm_directives_active ON algorithm_directives(character_id, completed, expires_at);
-
--- Insert initial welcome message for new characters (trigger handled by application)
-
--- Accounts and faction wars
--- Both tables are queried by the API but were never created by a migration.
-
--- Login accounts (src/api/auth, src/middleware/admin.ts).
--- characters.player_id holds users.id.
-CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY,
-  email TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  display_name TEXT,
-  role TEXT NOT NULL DEFAULT 'USER',
-  is_active INTEGER NOT NULL DEFAULT 1, -- BOOLEAN
-  last_login TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- Wars between factions (src/api/faction)
-CREATE TABLE IF NOT EXISTS faction_wars (
-  id TEXT PRIMARY KEY,
-  attacker_faction_id TEXT NOT NULL REFERENCES factions(id),
-  defender_faction_id TEXT NOT NULL REFERENCES factions(id),
-  status TEXT NOT NULL DEFAULT 'PENDING',
-  attacker_score INTEGER NOT NULL DEFAULT 0,
-  defender_score INTEGER NOT NULL DEFAULT 0,
-  winner_faction_id TEXT REFERENCES factions(id),
-  durable_object_id TEXT,
-  started_at TEXT DEFAULT (datetime('now')),
-  ends_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_faction_wars_status ON faction_wars(status);
-
--- ============================================
--- VEHICLE DEFINITIONS SEED DATA
--- ============================================
-
--- Delivery-focused vehicles for a courier game
-
--- BIKES (Tier 1 - Starting vehicles)
 INSERT OR IGNORE INTO vehicle_definitions (
     id, code, name, manufacturer, model_year, description,
     vehicle_class, vehicle_type, size_category, rarity,
@@ -5482,74 +5586,28 @@ INSERT OR IGNORE INTO vehicle_definitions (
     5, 1, 1
 );
 
--- Create index for vehicle catalog queries
-CREATE INDEX IF NOT EXISTS idx_vehicle_defs_class ON vehicle_definitions(vehicle_class);
-CREATE INDEX IF NOT EXISTS idx_vehicle_defs_tier ON vehicle_definitions(required_tier);
-CREATE INDEX IF NOT EXISTS idx_vehicle_defs_price ON vehicle_definitions(base_price);
-
--- Character creation and playable missions
---
--- The mission API wrote to tables that no migration created. It now stores a
--- run in character_missions (which saves, ratings and admin stats already read)
--- and copies mission_objectives into mission_checkpoints when a run starts.
-
--- Values the API accepts or writes that the lookup tables did not have
-INSERT OR IGNORE INTO enum_sex_type (value) VALUES ('NONBINARY'), ('SYNTHETIC'), ('UNKNOWN');
-INSERT OR IGNORE INTO enum_mission_status (value) VALUES ('COMPLETED');
-
--- ============================================
--- MISSION RUNS
--- ============================================
-
-
--- A character can only be on one mission at a time
-CREATE UNIQUE INDEX IF NOT EXISTS idx_char_missions_one_active
-    ON character_missions(character_id) WHERE status IN ('ACCEPTED', 'IN_PROGRESS');
-
-CREATE TABLE IF NOT EXISTS mission_checkpoints (
-    id TEXT PRIMARY KEY,
-    mission_instance_id TEXT NOT NULL REFERENCES character_missions(id) ON DELETE CASCADE,
-    sequence_order INTEGER NOT NULL DEFAULT 0,
-    checkpoint_type TEXT NOT NULL,
-    title TEXT,
-    description TEXT,
-    checkpoint_data TEXT, -- JSON
-    is_optional INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
-    is_completed INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
-    completed_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_mission_checkpoints_instance
-    ON mission_checkpoints(mission_instance_id, sequence_order);
-
-CREATE TABLE IF NOT EXISTS mission_log (
-    id TEXT PRIMARY KEY,
-    mission_instance_id TEXT NOT NULL REFERENCES character_missions(id) ON DELETE CASCADE,
-    event_type TEXT NOT NULL,
-    event_data TEXT, -- JSON
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_mission_log_instance ON mission_log(mission_instance_id);
-
--- ============================================
--- STARTER CONTENT
--- ============================================
+-- ############################################################
+-- SKILLS AND MISSIONS
+-- ############################################################
 
 INSERT OR IGNORE INTO skill_definitions (id, code, name, description, category, governing_attribute_id) VALUES
 ('skill-driving', 'DRIVING', 'Driving', 'Handling a vehicle at speed.', 'VEHICLE', 'attr-vel'),
 ('skill-stealth', 'STEALTH', 'Stealth', 'Moving without being seen.', 'MOVEMENT', 'attr-agi'),
 ('skill-hacking', 'HACKING', 'Hacking', 'Getting past digital security.', 'HACKING', 'attr-int'),
 ('skill-streetwise', 'STREETWISE', 'Streetwise', 'Reading and handling the street.', 'SOCIAL', 'attr-pre'),
-('skill-observation', 'OBSERVATION', 'Observation', 'Spotting trouble early.', 'SURVIVAL', 'attr-prc');
+('skill-observation', 'OBSERVATION', 'Observation', 'Spotting trouble early.', 'SURVIVAL', 'attr-prc'),
+('skill-melee', 'MELEE', 'Melee', 'Batons, blades and fists.', 'COMBAT', 'attr-pwr'),
+('skill-firearms', 'FIREARMS', 'Firearms', 'Hitting what you aim at.', 'COMBAT', 'attr-vel');
 
 INSERT OR IGNORE INTO mission_definitions
-    (id, code, name, description, briefing_text, mission_type, cargo_type, cargo_weight_kg, difficulty_rating, tier_requirement, is_repeatable, time_limit_minutes, distance_km, base_pay, xp_reward, rating_reward, failure_rating_penalty, damage_penalty_per_percent) VALUES
-('msn-noodles', 'NIGHT_SHIFT_NOODLES', 'Noodles for the Night Shift', 'Eleven bowls for a server farm crew. They tip on temperature.', 'Wong''s has the order boxed. Get it across the district while it steams.', 'DELIVERY_EXPRESS', 'FOOD_HOT', 4, 2, 1, 1, 25, 3, 60, 25, 0.02, 0.05, 0),
-('msn-signature', 'SIGNATURE_REQUIRED', 'Signature Required', 'A paper contract, because someone does not trust the network.', 'Hand it to the named recipient. Nobody else.', 'DELIVERY_STANDARD', 'DOCUMENT', 1, 2, 1, 1, 40, 5, 80, 30, 0.02, 0.05, 1),
-('msn-clinic', 'HOLLOWS_CLINIC', 'Medical Run to Hollows Clinic', 'Get critical supplies to a clinic in The Hollows before they spoil.', 'Glass vials. Mind the potholes.', 'DELIVERY_FRAGILE', 'MEDICAL_SUPPLIES', 6, 4, 1, 1, 45, 6, 120, 40, 0.03, 0.08, 1),
-('msn-deaddrop', 'PLATFORM_NINE', 'Dead Drop, Platform Nine', 'Leave a drive on a closed subway platform. Do not be seen.', 'Cameras sweep the platform. Time it.', 'DEAD_DROP', 'DATA_PHYSICAL', 1, 5, 2, 1, 45, 9, 220, 70, 0.03, 0.08, 1),
-('msn-contested', 'CONTESTED_BLOCK', 'Contested Block Courier', 'Two crews claim the same street. Your delivery is on it.', 'Talk your way through. They know the uniform.', 'DELIVERY_CONTESTED', 'PACKAGE_MEDIUM', 10, 6, 2, 1, 50, 10, 260, 80, 0.04, 0.1, 1),
-('msn-crate', 'UNMARKED_CRATE', 'Unmarked Crate, Sector 7', 'Collect a sealed crate from the docks. No questions asked.', 'Customs patrols the exits. Find the gap.', 'DELIVERY_COVERT', 'CONTRABAND', 14, 7, 3, 1, 50, 14, 480, 120, 0.05, 0.12, 3),
-('msn-tunnels', 'TUNNEL_HAZMAT', 'Hazmat Recovery, Old Tunnels', 'Retrieve contaminated samples from the abandoned subway.', 'The lockout is still live. So is whatever is in the jars.', 'DELIVERY_HAZMAT', 'BIOLOGICALS', 8, 8, 3, 1, 70, 16, 650, 160, 0.05, 0.12, 4);
+    (id, code, name, description, briefing_text, mission_type, cargo_type, cargo_weight_kg, difficulty_rating, tier_requirement, is_repeatable, time_limit_minutes, distance_km, base_pay, xp_reward, rating_reward, failure_rating_penalty, damage_penalty_per_percent, source_faction_id, reputation_rewards, failure_reputation_penalty) VALUES
+('msn-noodles', 'NIGHT_SHIFT_NOODLES', 'Noodles for the Night Shift', 'Eleven bowls for a server farm crew. They tip on temperature.', 'Wong''s has the order boxed. Get it across the district while it steams.', 'DELIVERY_EXPRESS', 'FOOD_HOT', 4, 2, 1, 1, 25, 3, 60, 25, 0.02, 0.05, 0, 'fact-union', '{"fact-union":7,"fact-omni":-2}', '{"fact-union":-5}'),
+('msn-signature', 'SIGNATURE_REQUIRED', 'Signature Required', 'A paper contract, because someone does not trust the network.', 'Hand it to the named recipient. Nobody else.', 'DELIVERY_STANDARD', 'DOCUMENT', 1, 2, 1, 1, 40, 5, 80, 30, 0.02, 0.05, 1, 'fact-omni', '{"fact-omni":7,"fact-union":-2}', '{"fact-omni":-5}'),
+('msn-clinic', 'HOLLOWS_CLINIC', 'Medical Run to Hollows Clinic', 'Get critical supplies to a clinic in The Hollows before they spoil.', 'Glass vials. Mind the potholes.', 'DELIVERY_FRAGILE', 'MEDICAL_SUPPLIES', 6, 4, 1, 1, 45, 6, 120, 40, 0.03, 0.08, 1, 'fact-trauma', '{"fact-trauma":7}', '{"fact-trauma":-5}'),
+('msn-deaddrop', 'PLATFORM_NINE', 'Dead Drop, Platform Nine', 'Leave a drive on a closed subway platform. Do not be seen.', 'Cameras sweep the platform. Time it.', 'DEAD_DROP', 'DATA_PHYSICAL', 1, 5, 2, 1, 45, 9, 220, 70, 0.03, 0.08, 1, 'fact-saints', '{"fact-saints":9,"fact-network":-3}', '{"fact-saints":-5}'),
+('msn-contested', 'CONTESTED_BLOCK', 'Contested Block Courier', 'Two crews claim the same street. Your delivery is on it.', 'Talk your way through. They know the uniform.', 'DELIVERY_CONTESTED', 'PACKAGE_MEDIUM', 10, 6, 2, 1, 50, 10, 260, 80, 0.04, 0.1, 1, 'fact-tigers', '{"fact-tigers":9,"fact-circuit":-3}', '{"fact-tigers":-5}'),
+('msn-crate', 'UNMARKED_CRATE', 'Unmarked Crate, Sector 7', 'Collect a sealed crate from the docks. No questions asked.', 'Customs patrols the exits. Find the gap.', 'DELIVERY_COVERT', 'CONTRABAND', 14, 7, 3, 1, 50, 14, 480, 120, 0.05, 0.12, 3, 'fact-circuit', '{"fact-circuit":10,"fact-tigers":-3,"fact-ncpd":-2}', '{"fact-circuit":-5}'),
+('msn-tunnels', 'TUNNEL_HAZMAT', 'Hazmat Recovery, Old Tunnels', 'Retrieve contaminated samples from the abandoned subway.', 'The lockout is still live. So is whatever is in the jars.', 'DELIVERY_HAZMAT', 'BIOLOGICALS', 8, 8, 3, 1, 70, 16, 650, 160, 0.05, 0.12, 4, 'fact-trauma', '{"fact-trauma":10}', '{"fact-trauma":-5}');
 
 -- completion_conditions holds what each step needs: a destination, a target, or a skill check
 INSERT OR IGNORE INTO mission_objectives
@@ -5590,83 +5648,9 @@ INSERT OR IGNORE INTO mission_objectives
 ('obj-tunnels-4', 'msn-tunnels', 4, 'SKILL_CHECK', 'Watch for leaks on the way out', 'One seal looks wrong.', '{"skill":"OBSERVATION","difficulty":6}'),
 ('obj-tunnels-5', 'msn-tunnels', 5, 'INTERACT', 'Deliver to containment', 'They take the case with tongs.', '{"target":"containment"}');
 
--- Faction wars, districts and faction work
---
--- D1 holds the whole state of a war. faction_wars already had the scores; this
--- adds what is being fought over and who did what.
-
--- The API writes this tier; the lookup table did not have it
-INSERT OR IGNORE INTO enum_reputation_tier (value) VALUES ('ALLIED');
-
--- ============================================
--- WARS
--- ============================================
-
-ALTER TABLE faction_wars ADD COLUMN name TEXT;
-ALTER TABLE faction_wars ADD COLUMN briefing TEXT;
-ALTER TABLE faction_wars ADD COLUMN victory_score INTEGER NOT NULL DEFAULT 1000;
-ALTER TABLE faction_wars ADD COLUMN last_tick_at TEXT; -- when the factions' own forces last scored
-ALTER TABLE faction_wars ADD COLUMN ended_at TEXT;
-ALTER TABLE faction_wars ADD COLUMN settlement_id TEXT; -- set once, by the request that ends the war
-
--- A district both sides want. The first to reach target_points takes it.
-CREATE TABLE IF NOT EXISTS war_objectives (
-    id TEXT PRIMARY KEY,
-    war_id TEXT NOT NULL REFERENCES faction_wars(id) ON DELETE CASCADE,
-    sequence_order INTEGER NOT NULL DEFAULT 0,
-    region_id TEXT REFERENCES regions(id),
-    target_points INTEGER NOT NULL DEFAULT 200,
-    bonus_points INTEGER NOT NULL DEFAULT 100,
-    attacker_points INTEGER NOT NULL DEFAULT 0,
-    defender_points INTEGER NOT NULL DEFAULT 0,
-    captured_by_faction_id TEXT REFERENCES factions(id),
-    captured_at TEXT,
-    captured_with TEXT -- the war_contributions row that took it
-);
-CREATE INDEX IF NOT EXISTS idx_war_objectives_war ON war_objectives(war_id, sequence_order);
-
-CREATE TABLE IF NOT EXISTS war_contributions (
-    id TEXT PRIMARY KEY,
-    war_id TEXT NOT NULL REFERENCES faction_wars(id) ON DELETE CASCADE,
-    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-    faction_id TEXT NOT NULL REFERENCES factions(id),
-    objective_id TEXT REFERENCES war_objectives(id) ON DELETE SET NULL,
-    contribution_type TEXT NOT NULL,
-    points INTEGER NOT NULL DEFAULT 0, -- 0 for an operation that failed
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_war_contributions_war ON war_contributions(war_id, faction_id);
-CREATE INDEX IF NOT EXISTS idx_war_contributions_character ON war_contributions(character_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_war_contributions_time ON war_contributions(created_at);
-
--- ============================================
--- FACTIONS
--- ============================================
-
-UPDATE factions SET military_power = 70, allied_factions = '["fact-network","fact-ncpd"]', enemy_factions = '["fact-union","fact-circuit"]',
-    description = 'Your employer, and everyone else''s. Omnideliver moves nine packages in ten and would like the tenth.' WHERE id = 'fact-omni';
-UPDATE factions SET military_power = 45, allied_factions = '["fact-omni","fact-ascend"]', enemy_factions = '["fact-saints"]',
-    description = 'They own the cables, the towers and the quiet between calls. Nothing connects without them.' WHERE id = 'fact-network';
-UPDATE factions SET military_power = 45, allied_factions = '["fact-saints"]', enemy_factions = '["fact-omni"]',
-    description = 'Couriers who read their contracts. They want breaks, helmets, and a rating system with an appeal button.' WHERE id = 'fact-union';
-UPDATE factions SET military_power = 60, allied_factions = '["fact-saints"]', enemy_factions = '["fact-tigers","fact-ncpd","fact-omni"]',
-    description = 'Smugglers with a reputation for delivering. If it has no paperwork, they have a price for it.' WHERE id = 'fact-circuit';
-UPDATE factions SET military_power = 40, allied_factions = '[]', enemy_factions = '["fact-trauma","fact-ascend"]',
-    description = 'They call the body a draft. Most people cross the street; some cross it to join.' WHERE id = 'fact-collective';
-UPDATE factions SET military_power = 55, allied_factions = '["fact-ncpd"]', enemy_factions = '["fact-collective"]',
-    description = 'Paramedics with armour plating. They will save your life, then invoice it.' WHERE id = 'fact-trauma';
-UPDATE factions SET military_power = 75, allied_factions = '["fact-omni","fact-trauma"]', enemy_factions = '["fact-circuit","fact-tigers"]', colors_primary = '#4488FF',
-    description = 'Outnumbered, underpaid and heavily armed. They protect the districts that can afford it.' WHERE id = 'fact-ncpd';
-UPDATE factions SET military_power = 65, allied_factions = '[]', enemy_factions = '["fact-circuit","fact-ncpd"]',
-    description = 'A street gang that treats chrome as a religion and territory as a sacrament.' WHERE id = 'fact-tigers';
-UPDATE factions SET military_power = 40, allied_factions = '["fact-union","fact-circuit"]', enemy_factions = '["fact-network","fact-ascend"]',
-    description = 'Hackers who think every locked file is a hostage. They work at night and leave notes.' WHERE id = 'fact-saints';
-UPDATE factions SET military_power = 50, allied_factions = '["fact-network"]', enemy_factions = '["fact-saints","fact-collective"]', colors_primary = '#D4A017',
-    description = 'They hear the Algorithm and call it scripture. The collection plate takes biometrics.' WHERE id = 'fact-ascend';
-
--- ============================================
--- DISTRICTS
--- ============================================
+-- ############################################################
+-- DISTRICTS, FACTION WORK AND OPENING WARS
+-- ############################################################
 
 INSERT OR IGNORE INTO regions (id, code, name, description, region_type, controlling_faction_id) VALUES
 ('reg-hollows', 'HOLLOWS', 'The Hollows', 'Half the lights work. The clinic is the only door that is always open.', 'SLUM', 'fact-union'),
@@ -5684,14 +5668,6 @@ INSERT OR IGNORE INTO regions (id, code, name, description, region_type, control
 -- ============================================
 -- FACTION WORK
 -- ============================================
-
-UPDATE mission_definitions SET source_faction_id = 'fact-union', reputation_rewards = '{"fact-union":7,"fact-omni":-2}', failure_reputation_penalty = '{"fact-union":-5}' WHERE id = 'msn-noodles';
-UPDATE mission_definitions SET source_faction_id = 'fact-omni', reputation_rewards = '{"fact-omni":7,"fact-union":-2}', failure_reputation_penalty = '{"fact-omni":-5}' WHERE id = 'msn-signature';
-UPDATE mission_definitions SET source_faction_id = 'fact-trauma', reputation_rewards = '{"fact-trauma":7}', failure_reputation_penalty = '{"fact-trauma":-5}' WHERE id = 'msn-clinic';
-UPDATE mission_definitions SET source_faction_id = 'fact-saints', reputation_rewards = '{"fact-saints":9,"fact-network":-3}', failure_reputation_penalty = '{"fact-saints":-5}' WHERE id = 'msn-deaddrop';
-UPDATE mission_definitions SET source_faction_id = 'fact-tigers', reputation_rewards = '{"fact-tigers":9,"fact-circuit":-3}', failure_reputation_penalty = '{"fact-tigers":-5}' WHERE id = 'msn-contested';
-UPDATE mission_definitions SET source_faction_id = 'fact-circuit', reputation_rewards = '{"fact-circuit":10,"fact-tigers":-3,"fact-ncpd":-2}', failure_reputation_penalty = '{"fact-circuit":-5}' WHERE id = 'msn-crate';
-UPDATE mission_definitions SET source_faction_id = 'fact-trauma', reputation_rewards = '{"fact-trauma":10}', failure_reputation_penalty = '{"fact-trauma":-5}' WHERE id = 'msn-tunnels';
 
 -- Jobs a faction only gives to people it trusts
 INSERT OR IGNORE INTO mission_definitions
@@ -5735,3 +5711,62 @@ INSERT OR IGNORE INTO war_objectives (id, war_id, sequence_order, region_id) VAL
 ('war-chrome-1', 'war-chrome', 1, 'reg-docks'),
 ('war-chrome-2', 'war-chrome', 2, 'reg-neon'),
 ('war-chrome-3', 'war-chrome', 3, 'reg-tunnels');
+
+-- ############################################################
+-- FIGHTS
+-- ############################################################
+
+-- A character can only be in one fight at a time
+CREATE UNIQUE INDEX IF NOT EXISTS idx_combat_instances_one_open
+    ON combat_instances(character_id) WHERE ended_at IS NULL;
+
+INSERT OR IGNORE INTO item_definitions (id, code, name, description, item_type, rarity, weight_kg, base_price, max_stack_size, is_equippable, equipment_slot, is_consumable, use_effects) VALUES
+('item-medpatch', 'MEDPATCH', 'Medpatch', 'Peel, stick, stop bleeding. Restores 30 health.', 'CONSUMABLE', 'COMMON', 0.1, 40, 5, 0, NULL, 1, '{"healing":30}'),
+('item-monoblade', 'MONOBLADE', 'Monoblade', 'One molecule wide, and it wants you to know.', 'WEAPON', 'UNCOMMON', 0.6, 320, 1, 1, 'WEAPON_MELEE', 0, NULL),
+('item-kestrel', 'KESTREL_9', 'Kestrel 9', 'A sidearm with the serial number filed off by a professional.', 'WEAPON', 'UNCOMMON', 0.9, 380, 1, 1, 'WEAPON_PRIMARY', 0, NULL),
+('item-courier-vest', 'COURIER_VEST', 'Plated Courier Vest', 'Reflective strips on the outside, ceramic on the inside.', 'ARMOR', 'UNCOMMON', 3.2, 450, 1, 1, 'TORSO', 0, NULL);
+
+-- Damage is 2d6 plus base_damage_flat (src/game/combat/engine.ts)
+INSERT OR IGNORE INTO weapon_definitions (id, item_id, weapon_class, damage_type, is_melee, is_ranged, base_damage_dice, base_damage_flat, accuracy_modifier, range_short_m) VALUES
+('weapon-monoblade', 'item-monoblade', 'MELEE_BLADE', 'KINETIC', 1, 0, '2d6', 9, 1, NULL),
+('weapon-kestrel', 'item-kestrel', 'PISTOL', 'KINETIC', 0, 1, '2d6', 6, 1, 4);
+
+INSERT OR IGNORE INTO armor_definitions (id, item_id, armor_value, agility_penalty) VALUES
+('armor-courier-vest', 'item-courier-vest', 2, 0);
+
+-- STREET fights are listed on the Combat page and need the tier in difficulty_rating.
+-- MISSION fights start from a mission step. Enemy types are in src/game/combat/enemies.ts,
+-- and item_drops gives each item's chance in percent.
+INSERT OR IGNORE INTO combat_encounters (id, name, description, encounter_type, difficulty_rating, enemy_spawn_groups, xp_reward, cred_reward, item_drops, retreat_possible) VALUES
+('enc-toll', 'The Toll Booth', 'Two locals charge couriers for using the pavement. You are not paying.', 'STREET', 1,
+    '[{"type":"THUG","count":1},{"type":"LOOKOUT","count":1}]', 15, 35, '[{"item":"item-medpatch","chance":50}]', 1),
+('enc-strays', 'Strays', 'Security drones whose company folded. Nobody told the drones.', 'STREET', 1,
+    '[{"type":"DRONE","count":2}]', 20, 45, '[{"item":"item-medpatch","chance":35}]', 1),
+('enc-stripes', 'Stripes on Chrome Row', 'The Tigers want to see what your bike is worth in parts.', 'STREET', 2,
+    '[{"type":"TIGER","count":2},{"type":"GUNNER","count":1}]', 45, 110, '[{"item":"item-monoblade","chance":20},{"item":"item-medpatch","chance":50}]', 1),
+('enc-repo', 'Final Notice', 'Repo agents, here about somebody else''s kidneys. They are not fussy.', 'STREET', 3,
+    '[{"type":"REPO","count":2},{"type":"DRONE","count":1}]', 80, 200, '[{"item":"item-kestrel","chance":20},{"item":"item-courier-vest","chance":20}]', 1),
+('enc-collector', 'The Collector', 'Keeps one item from every courier. The door locks behind you.', 'STREET', 4,
+    '[{"type":"COLLECTOR","count":1},{"type":"GUNNER","count":2}]', 160, 450, '[{"item":"item-courier-vest","chance":40},{"item":"item-monoblade","chance":40},{"item":"item-medpatch","chance":100}]', 0),
+('enc-ambush', 'Ambush at the Underpass', 'Someone sold them your route.', 'MISSION', 1,
+    '[{"type":"THUG","count":2}]', 10, 0, '[{"item":"item-medpatch","chance":50}]', 1),
+('enc-checkpoint', 'Tiger Checkpoint', 'Striped barriers across both lanes.', 'MISSION', 2,
+    '[{"type":"TIGER","count":1},{"type":"GUNNER","count":1},{"type":"LOOKOUT","count":1}]', 20, 0, '[{"item":"item-medpatch","chance":50}]', 1);
+
+-- Jobs with a fight on the way
+INSERT OR IGNORE INTO mission_definitions
+    (id, code, name, description, briefing_text, mission_type, cargo_type, cargo_weight_kg, difficulty_rating, tier_requirement, is_repeatable, time_limit_minutes, distance_km, base_pay, xp_reward, rating_reward, failure_rating_penalty, damage_penalty_per_percent, source_faction_id, reputation_rewards, failure_reputation_penalty) VALUES
+('msn-underpass', 'UNDERPASS_RUN', 'The Underpass Run', 'Three couriers took this route last week. Two came back.', 'Keep the baton charged.', 'DELIVERY_CONTESTED', 'PACKAGE_MEDIUM', 8, 4, 1, 1, 45, 6, 170, 50, 0.03, 0.08, 1, 'fact-union', '{"fact-union":7}', '{"fact-union":-5}'),
+('msn-checkpoint', 'PARTS_RUN', 'Parts for the Body Shop', 'Chrome for a rival shop, straight through Tiger territory.', 'They will ask what is in the case. Do not say chrome.', 'DELIVERY_CONTESTED', 'PACKAGE_MEDIUM', 12, 6, 2, 1, 50, 9, 340, 95, 0.04, 0.1, 1, 'fact-circuit', '{"fact-circuit":9,"fact-tigers":-4}', '{"fact-circuit":-5}');
+
+INSERT OR IGNORE INTO mission_objectives
+    (id, mission_definition_id, sequence_order, objective_type, title, description, completion_conditions) VALUES
+('obj-underpass-1', 'msn-underpass', 1, 'INTERACT', 'Collect the package', 'The clerk wishes you luck and means it.', '{"target":"package"}'),
+('obj-underpass-2', 'msn-underpass', 2, 'REACH_LOCATION', 'Enter the underpass', 'The lights go out in order.', '{"destination":"underpass"}'),
+('obj-underpass-3', 'msn-underpass', 3, 'COMBAT', 'Fight your way through', 'Two shapes step off the wall.', '{"encounter":"enc-ambush"}'),
+('obj-underpass-4', 'msn-underpass', 4, 'INTERACT', 'Deliver the package', 'They look surprised to see you.', '{"target":"customer"}'),
+
+('obj-checkpoint-1', 'msn-checkpoint', 1, 'INTERACT', 'Pick up the case', 'It hums a little.', '{"target":"case"}'),
+('obj-checkpoint-2', 'msn-checkpoint', 2, 'SKILL_CHECK', 'Find a quiet way in', 'Every quiet street has someone watching it.', '{"skill":"STREETWISE","difficulty":5}'),
+('obj-checkpoint-3', 'msn-checkpoint', 3, 'COMBAT', 'Break the checkpoint', 'They asked. You said chrome.', '{"encounter":"enc-checkpoint"}'),
+('obj-checkpoint-4', 'msn-checkpoint', 4, 'INTERACT', 'Deliver to the body shop', 'The surgeon counts the parts out loud.', '{"target":"surgeon"}');

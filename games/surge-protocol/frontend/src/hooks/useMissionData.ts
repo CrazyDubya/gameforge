@@ -6,6 +6,7 @@
 
 import { useEffect, useCallback } from 'preact/hooks';
 import { signal } from '@preact/signals';
+import { useLocation } from 'wouter-preact';
 import { missionService, ApiError } from '@/api';
 import type { MissionActionRequest } from '@/api';
 import {
@@ -47,8 +48,26 @@ function toAction(step: MissionCheckpoint): MissionActionRequest {
   }
 }
 
+/** Reload the active mission. Also closes an overdue one and reports it. */
+export async function loadActiveMission(characterId: string): Promise<void> {
+  setLoadingActive(true);
+  try {
+    const { mission, expired } = await missionService.getActive();
+    setActiveMission(mission);
+    if (expired) {
+      toast.warning('You ran out of time. The mission failed and your rating dropped.');
+      await refreshCharacter(characterId);
+    }
+  } catch (err) {
+    console.error('Failed to load active mission:', err);
+  } finally {
+    setLoadingActive(false);
+  }
+}
+
 export function useMissionData() {
   const characterId = activeCharacterId.value;
+  const [, navigate] = useLocation();
 
   const loadAvailable = useCallback(async () => {
     if (!characterId) return;
@@ -64,20 +83,7 @@ export function useMissionData() {
   }, [characterId]);
 
   const loadActive = useCallback(async () => {
-    if (!characterId) return;
-    setLoadingActive(true);
-    try {
-      const { mission, expired } = await missionService.getActive();
-      setActiveMission(mission);
-      if (expired) {
-        toast.warning('You ran out of time. The mission failed and your rating dropped.');
-        await refreshCharacter(characterId);
-      }
-    } catch (err) {
-      console.error('Failed to load active mission:', err);
-    } finally {
-      setLoadingActive(false);
-    }
+    if (characterId) await loadActiveMission(characterId);
   }, [characterId]);
 
   /** Active first: loading it closes an overdue mission and reports that once. */
@@ -133,6 +139,11 @@ export function useMissionData() {
         'Action failed'
       );
       if (!response) return;
+      if (response.result.outcome === 'FIGHT') {
+        lastStepResult.value = null;
+        navigate('/combat');
+        return;
+      }
       setActiveMission({
         ...mission,
         checkpoints: response.checkpoints,
@@ -140,7 +151,7 @@ export function useMissionData() {
       });
       lastStepResult.value = { step: step.name, ...response.result };
     },
-    [run]
+    [run, navigate]
   );
 
   const completeMission = useCallback(async () => {

@@ -26,10 +26,6 @@ bucket_name = "surge-protocol-assets"
 
 # Durable Objects
 [[durable_objects.bindings]]
-name = "COMBAT_SESSION"
-class_name = "CombatSession"
-
-[[durable_objects.bindings]]
 name = "WAR_THEATER"
 class_name = "WarTheater"
 
@@ -40,7 +36,7 @@ class_name = "WorldClock"
 # Durable Object migrations
 [[migrations]]
 tag = "v1"
-new_classes = ["CombatSession", "WarTheater", "WorldClock"]
+new_classes = ["WarTheater", "WorldClock"]
 
 # Environment variables
 [vars]

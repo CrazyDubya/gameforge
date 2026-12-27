@@ -53,12 +53,6 @@ export {
   getTopCarriers,
 
   // Combat
-  getCharacterCombatData,
-  getNPCCombatData,
-  generateProceduralEnemy,
-  type CharacterCombatData,
-  type NPCCombatData,
-  type GeneratedEnemy,
 
   // Skill Checks
   getSkillCheckData,

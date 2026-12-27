@@ -1,0 +1,360 @@
+.page,
+.main,
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wider);
+  color: var(--text-primary);
+  margin: 0 0 var(--space-2);
+}
+
+.sectionTitle {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wider);
+  color: var(--text-secondary);
+  margin: 0 0 var(--space-3);
+}
+
+.muted,
+.error,
+.prompt,
+.enemies {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.error {
+  color: var(--accent-danger);
+  margin-bottom: var(--space-3);
+}
+
+.warning {
+  color: var(--accent-warning);
+}
+
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.link {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--accent-algorithm);
+}
+
+/* Health */
+
+.health {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  margin: var(--space-2) 0;
+}
+
+.healthBar {
+  flex: 1;
+  height: 8px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.healthFill {
+  height: 100%;
+  background: var(--accent-success);
+  transition: width 200ms ease;
+}
+
+.healthFill.low {
+  background: var(--accent-danger);
+}
+
+.healthText {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+/* Street fights */
+
+.fights {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: var(--space-4);
+}
+
+.locked {
+  opacity: 0.7;
+}
+
+.fightHeader,
+.fightFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.fightName {
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  margin: 0 0 var(--space-2);
+}
+
+.enemies {
+  color: var(--text-primary);
+  margin: var(--space-3) 0;
+}
+
+.reward {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--accent-credits);
+}
+
+.loadout,
+.history,
+.enemyList,
+.log {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.loadout li {
+  display: flex;
+  flex-direction: column;
+}
+
+.history {
+  margin: var(--space-3) 0 0;
+  gap: var(--space-2);
+}
+
+.history li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.history li :last-child {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* The street */
+
+.board {
+  display: grid;
+  gap: 3px;
+  padding: var(--space-3);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.reachable {
+  cursor: pointer;
+  border-color: var(--accent-algorithm);
+  background: color-mix(in srgb, var(--accent-algorithm) 14%, var(--bg-primary));
+}
+
+.reachable:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-algorithm) 32%, var(--bg-primary));
+}
+
+.reachable:focus-visible,
+.log:focus-visible {
+  outline: 2px solid var(--accent-algorithm);
+  outline-offset: 1px;
+}
+
+.crate {
+  position: absolute;
+  inset: 12%;
+  border: 2px solid var(--text-dim);
+  border-radius: var(--radius-sm);
+  background: repeating-linear-gradient(45deg, transparent 0 6px, var(--border-default) 6px 8px);
+}
+
+.token {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 68%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-weight: var(--font-bold);
+  font-size: clamp(0.6rem, 1.6vw, 0.95rem);
+  color: var(--bg-primary);
+}
+
+.playerToken {
+  background: var(--accent-algorithm);
+}
+
+.enemyToken,
+.enemyNumber {
+  background: var(--accent-danger);
+}
+
+.self {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+}
+
+.actions,
+.attacks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.actions {
+  margin: var(--space-3) 0;
+}
+
+.enemyName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.enemyName .muted {
+  margin-left: auto;
+}
+
+.enemyNumber {
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--font-bold);
+  color: var(--bg-primary);
+}
+
+.down {
+  opacity: 0.55;
+}
+
+.log {
+  gap: var(--space-1);
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.round {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+}
+
+.hurt {
+  color: var(--accent-danger);
+}
+
+.dealt {
+  color: var(--accent-success);
+}
+
+.result p {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  margin: 0 0 var(--space-2);
+}
+
+.resultTitle {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0 0 var(--space-2);
+}
+
+@media (max-width: 900px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header {
+    padding: var(--space-4);
+  }
+
+  /* The enemies hold the attack buttons, so put them right below the map */
+  .arena .main,
+  .arena .sidebar {
+    display: contents;
+  }
+
+  .arena .main > :last-child {
+    order: 1;
+  }
+
+  .arena .sidebar > :last-child {
+    order: 2;
+  }
+
+  .board {
+    padding: var(--space-2);
+    gap: 2px;
+  }
+}

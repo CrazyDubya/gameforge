@@ -28,35 +28,6 @@ export {
   rollExpression,
 } from './dice';
 
-// Combat
-export {
-  // Types
-  type CombatAttributes,
-  type Weapon,
-  type Armor,
-  type Cover,
-  type Combatant,
-  type InitiativeResult,
-  type AttackResult,
-  type DamageResult,
-  type WoundStatus,
-  // Constants
-  COVER_TYPES,
-  SPECIAL_ACTIONS,
-  // Functions
-  rollInitiative,
-  sortByInitiative,
-  calculateDefense,
-  getRangePenalty,
-  performAttack,
-  calculateDamage,
-  calculateMaxHP,
-  getWoundStatus,
-  getWoundPenalty,
-  applyDamage,
-  calculateRestHealing,
-} from './combat';
-
 // Rating System
 export {
   // Types

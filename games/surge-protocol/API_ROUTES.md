@@ -529,14 +529,50 @@ operation per 5 minutes), `INSUFFICIENT_FUNDS`, `OBJECTIVE_CLOSED`.
 
 ---
 
+## Combat
+
+Fights are turn-based and the server runs them; the client only sends what the player wants to do.
+The rules are in `src/game/combat/engine.ts` and the enemies in `src/game/combat/enemies.ts`.
+All `/fights` routes need a login with a selected character.
+
+### GET /api/combat/fights
+The open fight (`active`), health, weapons, healing items, street fights on offer (with locks and
+cooldowns), record and history.
+
+### POST /api/combat/fights
+Start a street fight: `{ "encounterId": "enc-toll" }`. Errors: `TIER_REQUIREMENT`, `ON_COOLDOWN`
+(30 minutes per fight), `IN_COMBAT` (one fight at a time). Mission fights start with a `COMBAT`
+action on `/api/missions/:id/action`, which returns the `fightId`.
+
+### GET /api/combat/fights/:id
+One of your fights, open or finished.
+
+### POST /api/combat/fights/:id/turn
+Do one thing. A turn is one move and one action; the enemies answer when both are used, or on `END`.
+
+| Body | Effect |
+|------|--------|
+| `{ "type": "MOVE", "x": 2, "y": 1 }` | Walk to a tile listed in `moves` |
+| `{ "type": "ATTACK", "targetId": "enemy-1", "weapon": "melee" }` | Attack an entry listed in `attacks`, which has the chance |
+| `{ "type": "ITEM", "itemId": "..." }` | Use a healing item from `items` |
+| `{ "type": "AIM" }` | +3 on your next attack |
+| `{ "type": "GUARD" }` | Harder to hit until your next turn |
+| `{ "type": "FLEE" }` | Try to get away (`fleeChance`) |
+| `{ "type": "END" }` | Let the enemies go |
+
+The response is the whole fight. When it ends, `rewards` says what you got: credits, XP and items
+for a win, or a bill of up to 40 credits for a loss. On a mission a win completes the step; running costs 10% of
+the cargo and losing 25%, and the fight can be tried again.
+Errors: `NOT_ALLOWED`, `NO_ITEM`, `FIGHT_OVER`, `TURN_ALREADY_TAKEN`.
+
+### POST /api/combat/fights/patch-up
+Heal between fights: free up to half health, then 1 credit a point.
+
+---
+
 ## Durable Objects (Real-time)
 
 ### WebSocket Endpoints
-
-#### WS /ws/combat/:combatId
-Connect to a combat session.
-
-**Query Params:** `?characterId=xxx`
 
 #### WS /ws/war-theater
 Tells the client when a war changes, so it can reload `/api/factions/wars/theater`.
@@ -551,14 +587,11 @@ Connect to world clock updates.
 
 ### REST Endpoints for Durable Objects
 
-#### POST /api/combat/:combatId/init
-Initialize a combat session.
+#### GET /api/world/time
+Get the game time.
 
-#### GET /api/combat/:combatId/state
-Get combat state.
-
-#### GET /api/world/state
-Get world state (time, weather).
+#### GET /api/world/weather
+Get the weather.
 
 ---
 

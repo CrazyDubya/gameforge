@@ -25,8 +25,6 @@ import {
   getActiveMission,
   createMissionInstance,
   getCharacter,
-  getCharacterCombatData,
-  generateProceduralEnemy,
   getSkillCheckData,
   getEffectiveAttribute,
   addCharacterXP,
@@ -45,7 +43,7 @@ import {
   getCheckpoints,
   parseCheckpointData,
 } from './checkpoints';
-import type { Combatant } from '../../game/mechanics/combat';
+import { FightError, startMissionFight } from '../combat/fights';
 import {
   type DistrictEvent,
   type EventModifier,
@@ -61,7 +59,6 @@ type Bindings = {
   DB: D1Database;
   CACHE: KVNamespace;
   JWT_SECRET: string;
-  COMBAT_SESSION: DurableObjectNamespace;
   WAR_THEATER: DurableObjectNamespace;
 };
 
@@ -784,9 +781,6 @@ missionRoutes.post('/:id/action', zValidator('json', missionActionSchema), async
     }, 400);
   }
 
-  // Get mission definition for tier info
-  const missionDef = await getMission(c.env.DB, instance.mission_definition_id);
-
   // Process action based on type
   let result: {
     success: boolean;
@@ -805,15 +799,7 @@ missionRoutes.post('/:id/action', zValidator('json', missionActionSchema), async
       result = await processInteraction(c.env.DB, instanceId, characterId, action.targetId, action.parameters);
       break;
     case 'COMBAT':
-      result = await processCombatAction(
-        c.env.DB,
-        c.env.COMBAT_SESSION,
-        c.env.CACHE,
-        instanceId,
-        characterId,
-        missionDef?.tier_minimum ?? 1,
-        action.parameters
-      );
+      result = await processCombatAction(c.env.DB, instanceId, characterId);
       break;
     case 'DIALOGUE':
       result = await processDialogueAction(
@@ -1158,124 +1144,6 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
       },
       character: updatedCharacter,
       message,
-    },
-  });
-});
-
-/**
- * POST /missions/:id/combat/resolve
- * Resolve an active combat session and update mission state.
- */
-missionRoutes.post('/:id/combat/resolve', async (c) => {
-  const instanceId = c.req.param('id');
-  const characterId = c.get('characterId')!;
-
-  const instance = await getRun(c.env.DB, instanceId, characterId);
-
-  if (!instance) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'MISSION_NOT_ACTIVE', message: 'No active mission with this ID' }],
-    }, 404);
-  }
-
-  // Get combat session ID from mission state
-  const currentState = instance.current_state
-    ? JSON.parse(instance.current_state as string)
-    : {};
-
-  const combatId = currentState.activeCombatId;
-  if (!combatId) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NO_COMBAT', message: 'No active combat session for this mission' }],
-    }, 400);
-  }
-
-  // Get combat state from Durable Object
-  const doId = c.env.COMBAT_SESSION.idFromName(combatId);
-  const stub = c.env.COMBAT_SESSION.get(doId);
-
-  const combatResponse = await stub.fetch(
-    new Request('https://combat/state', { method: 'GET' })
-  );
-
-  if (!combatResponse.ok) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'COMBAT_ERROR', message: 'Failed to get combat state' }],
-    }, 500);
-  }
-
-  const combatState = await combatResponse.json() as {
-    phase: string;
-    endReason?: string;
-    combatants: Array<[string, { id: string; hp: number; hpMax: number }]>;
-  };
-
-  // Check if combat is finished
-  if (combatState.phase !== 'COMBAT_END') {
-    return c.json({
-      success: false,
-      errors: [{ code: 'COMBAT_IN_PROGRESS', message: 'Combat is still in progress' }],
-    }, 400);
-  }
-
-  const endReason = combatState.endReason;
-
-  // Update character health based on combat outcome
-  const playerCombatant = combatState.combatants.find(([id]) => !id.startsWith('enemy_'));
-  if (playerCombatant) {
-    const [, combatant] = playerCombatant;
-    await c.env.DB
-      .prepare(
-        `UPDATE characters SET current_health = ?, updated_at = datetime('now') WHERE id = ?`
-      )
-      .bind(Math.max(0, combatant.hp), characterId)
-      .run();
-  }
-
-  // Clear active combat from mission state
-  delete currentState.activeCombatId;
-  currentState.lastCombatResult = endReason;
-
-  await c.env.DB
-    .prepare(
-      `UPDATE character_missions SET current_state = ? WHERE id = ?`
-    )
-    .bind(JSON.stringify(currentState), instanceId)
-    .run();
-
-  // Handle combat outcome
-  let missionUpdate = {};
-  let checkpointCompleted = false;
-
-  if (endReason === 'VICTORY') {
-    // Check if this completes a combat checkpoint
-    checkpointCompleted = await completeCheckpoint(c.env.DB, instanceId, 'COMBAT');
-
-    missionUpdate = { outcome: 'VICTORY', checkpointCompleted };
-  } else if (endReason === 'DEFEAT') {
-    // Player was defeated - mission may fail or allow retry
-    missionUpdate = { outcome: 'DEFEAT', canRetry: true };
-  } else if (endReason === 'ESCAPE') {
-    missionUpdate = { outcome: 'ESCAPED' };
-  }
-
-  // Log combat resolution
-  await c.env.DB
-    .prepare(
-      `INSERT INTO mission_log (id, mission_instance_id, event_type, event_data, created_at)
-       VALUES (?, ?, 'COMBAT_RESOLVED', ?, datetime('now'))`
-    )
-    .bind(nanoid(), instanceId, JSON.stringify({ combatId, endReason, ...missionUpdate }))
-    .run();
-
-  return c.json({
-    success: true,
-    data: {
-      combatResult: endReason,
-      ...missionUpdate,
     },
   });
 });
@@ -1634,198 +1502,24 @@ async function _storeDistrictEvent(
 // COMBAT ACTION HANDLER
 // =============================================================================
 
+/** Start the fight the current step asks for. Winning it completes the step (see combat/fights.ts). */
 async function processCombatAction(
   db: D1Database,
-  combatDO: DurableObjectNamespace,
-  kv: KVNamespace,
   instanceId: string,
-  characterId: string,
-  missionTier: number,
-  params?: Record<string, unknown>
+  characterId: string
 ): Promise<{ success: boolean; outcome: string; details: Record<string, unknown> }> {
-  // Check if there's already an active combat
-  const instance = await db
-    .prepare('SELECT current_state FROM character_missions WHERE id = ?')
-    .bind(instanceId)
-    .first<{ current_state: string | null }>();
-
-  const currentState = instance?.current_state
-    ? JSON.parse(instance.current_state)
-    : {};
-
-  if (currentState.activeCombatId) {
-    return {
-      success: false,
-      outcome: 'COMBAT_ALREADY_ACTIVE',
-      details: {
-        combatId: currentState.activeCombatId,
-        message: 'Resolve current combat before starting another',
-      },
-    };
+  const checkpoint = await findReachableCheckpoint(db, instanceId, 'COMBAT');
+  if (!checkpoint) {
+    return { success: false, outcome: 'NO_FIGHT', details: { message: 'There is nobody to fight here' } };
   }
-
-  // Get character combat data and district info
-  const characterData = await getCharacterCombatData(db, characterId);
-  if (!characterData) {
-    return {
-      success: false,
-      outcome: 'CHARACTER_ERROR',
-      details: { error: 'Could not load character combat data' },
-    };
+  try {
+    const encounterId = String(parseCheckpointData(checkpoint).encounter);
+    const fight = await startMissionFight(db, characterId, encounterId, { runId: instanceId, checkpointId: checkpoint.id });
+    return { success: true, outcome: 'FIGHT', details: { fightId: fight.id } };
+  } catch (err) {
+    if (!(err instanceof FightError)) throw err;
+    return { success: false, outcome: err.code, details: { message: err.message } };
   }
-
-  // Get character's current district for event modifiers
-  const character = await db
-    .prepare('SELECT current_location_id FROM characters WHERE id = ?')
-    .bind(characterId)
-    .first<{ current_location_id: string | null }>();
-
-  const districtId = character?.current_location_id || 'downtown';
-
-  // Fetch district events and calculate danger modifier
-  const activeEvents = await getActiveDistrictEvents(kv, districtId);
-  const modifiers = getEffectiveModifiers(activeEvents);
-  const dangerMod = modifiers.get('ROUTE_DANGER') || 1.0;
-
-  // Convert character to Combatant format
-  const playerCombatant: Combatant = {
-    id: characterData.id,
-    name: characterData.name,
-    attributes: characterData.attributes,
-    skills: characterData.skills,
-    hp: characterData.currentHealth,
-    hpMax: characterData.maxHealth,
-    armor: characterData.equippedArmor
-      ? {
-          id: characterData.equippedArmor.id,
-          name: characterData.equippedArmor.name,
-          value: characterData.equippedArmor.value,
-          agiPenalty: characterData.equippedArmor.agiPenalty,
-          velPenalty: 0,
-        }
-      : null,
-    weapon: characterData.equippedWeapon
-      ? {
-          id: characterData.equippedWeapon.id,
-          name: characterData.equippedWeapon.name,
-          type: characterData.equippedWeapon.type,
-          subtype: characterData.equippedWeapon.type === 'MELEE' ? 'LIGHT_MELEE' as const : 'HEAVY_PISTOL' as const,
-          baseDamage: characterData.equippedWeapon.baseDamage,
-          scalingAttribute: characterData.equippedWeapon.type === 'MELEE' ? 'PWR' : 'VEL',
-          scalingDivisor: 2,
-          attackMod: characterData.equippedWeapon.attackMod,
-        }
-      : null,
-    cover: null,
-    augmentBonuses: { initiative: 0, attack: 0, defense: 0, damage: 0 },
-    conditions: [],
-  };
-
-  // Determine enemy type from parameters or default based on mission
-  const enemyType = (params?.enemyType as 'GANGER' | 'CORPORATE' | 'DRONE' | 'BEAST' | 'BOSS') ?? 'GANGER';
-  const enemyCount = Math.min((params?.enemyCount as number) ?? 1, 3); // Max 3 enemies
-
-  // Generate enemies with danger modifier applied
-  // Danger increases: HP, attack bonus, and potentially enemy count
-  const enemies: Combatant[] = [];
-  const effectiveEnemyCount = dangerMod > 1.5
-    ? Math.min(enemyCount + 1, 4) // Extra enemy at extreme danger
-    : enemyCount;
-
-  for (let i = 0; i < effectiveEnemyCount; i++) {
-    const enemy = generateProceduralEnemy(missionTier, enemyType);
-
-    // Scale enemy stats based on danger modifier
-    if (dangerMod > 1.0) {
-      // Increase HP (up to +50% at 1.5x danger)
-      const hpBonus = Math.floor(enemy.hpMax * (dangerMod - 1));
-      enemy.hp += hpBonus;
-      enemy.hpMax += hpBonus;
-
-      // Increase attack modifier based on danger
-      if (enemy.weapon) {
-        enemy.weapon.attackMod += Math.floor((dangerMod - 1) * 2);
-      }
-
-      // Add danger indicator to name
-      if (dangerMod > 1.3) {
-        enemy.name = `Elite ${enemy.name}`;
-      }
-    }
-
-    enemies.push(enemy);
-  }
-
-  // Create unique combat ID tied to mission
-  const combatId = `mission_${instanceId}_combat_${nanoid(8)}`;
-
-  // Initialize combat session via Durable Object
-  const doId = combatDO.idFromName(combatId);
-  const stub = combatDO.get(doId);
-
-  const initResponse = await stub.fetch(
-    new Request('https://combat/init', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        combatId,
-        combatants: [playerCombatant, ...enemies],
-        arenaId: currentState.location ?? 'unknown',
-        environment: {
-          lighting: 'DIM',
-          weather: 'CLEAR',
-          hazards: [],
-        },
-      }),
-    })
-  );
-
-  if (!initResponse.ok) {
-    const error = await initResponse.text();
-    return {
-      success: false,
-      outcome: 'COMBAT_INIT_FAILED',
-      details: { error },
-    };
-  }
-
-  // Store combat session ID in mission state
-  currentState.activeCombatId = combatId;
-  await db
-    .prepare(
-      `UPDATE character_missions SET current_state = ? WHERE id = ?`
-    )
-    .bind(JSON.stringify(currentState), instanceId)
-    .run();
-
-  return {
-    success: true,
-    outcome: 'COMBAT_STARTED',
-    details: {
-      combatId,
-      websocketUrl: `/ws/combat/${combatId}?combatantId=${characterId}`,
-      enemies: enemies.map(e => ({
-        id: e.id,
-        name: e.name,
-        hp: e.hp,
-        hpMax: e.hpMax,
-      })),
-      player: {
-        id: playerCombatant.id,
-        name: playerCombatant.name,
-        hp: playerCombatant.hp,
-        hpMax: playerCombatant.hpMax,
-      },
-      districtConditions: {
-        districtId,
-        dangerLevel: dangerMod > 1.5 ? 'EXTREME' :
-                     dangerMod > 1.3 ? 'HIGH' :
-                     dangerMod > 1.0 ? 'ELEVATED' : 'NORMAL',
-        dangerMultiplier: dangerMod,
-        activeEvents: activeEvents.map(e => e.name),
-      },
-    },
-  };
 }
 
 // =============================================================================

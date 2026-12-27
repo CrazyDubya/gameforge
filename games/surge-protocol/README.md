@@ -64,13 +64,12 @@ src/
 ├── cache/              # KV caching layer
 ├── db/                 # Database queries & seeding
 ├── game/
+│   ├── combat/         # Fight rules and enemies
 │   └── mechanics/      # Core game systems
 │       ├── dice.ts     # 2d6 resolution engine
-│       ├── combat.ts   # Combat calculations
 │       └── rating.ts   # Carrier rating system
 ├── middleware/         # Auth & validation
 ├── realtime/          # Durable Objects
-│   ├── combat.ts      # CombatSession DO
 │   ├── world.ts       # WorldClock DO
 │   └── war.ts         # WarTheater DO
 ├── services/          # External services
@@ -78,7 +77,7 @@ src/
 ├── utils/             # Utilities & helpers
 └── index.ts           # Main entry point
 
-migrations/            # D1 database migrations (270 tables, 10 files)
+migrations/            # D1 database: schema and seed data in one file
 scripts/              # Development scripts
 tests/                # Unit & integration tests
 documentation/       # Design docs and architecture
@@ -124,7 +123,7 @@ wrangler dev --local --persist
 wrangler d1 create surge-protocol-db
 
 # Run migrations
-wrangler d1 execute surge-protocol-db --local --file=migrations/apply_all.sql
+wrangler d1 execute surge-protocol-db --local --file=migrations/0001_initial.sql
 
 # Seed development data
 curl -X POST http://localhost:8787/internal/admin/seed
@@ -160,10 +159,6 @@ binding = "CACHE"
 
 [[r2_buckets]]
 binding = "ASSETS"
-
-[[durable_objects.bindings]]
-name = "COMBAT_SESSION"
-class_name = "CombatSession"
 
 [[durable_objects.bindings]]
 name = "WAR_THEATER"
@@ -210,19 +205,14 @@ npm run lint:schema
 
 ### Durable Objects
 
-Three Durable Objects provide real-time game state:
+Two Durable Objects provide real-time game state:
 
-1. **CombatSession** - Turn-based combat with WebSocket connections
-   - Initiative calculation (2d6 + VEL)
-   - Action resolution and logging
-   - Real-time battlefield state
-
-2. **WarTheater** - Server-wide faction warfare
+1. **WarTheater** - Server-wide faction warfare
    - Territory control tracking
    - War score calculations
    - Player contribution aggregation
 
-3. **WorldClock** - Shared game time and environment
+2. **WorldClock** - Shared game time and environment
    - Game time progression (1 real second = 60 game seconds)
    - Dynamic weather system
    - Environmental effects on gameplay
@@ -250,7 +240,7 @@ wrangler deploy --env staging
 
 ## Database Schema
 
-The project uses 270 tables across 10 D1 migrations covering:
+The whole database (145 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
 
 - **Character System**: Progression, attributes, rating mechanics
 - **Augmentation**: Cybernetics, humanity tracking
@@ -310,7 +300,6 @@ When adding features:
 
 **Phase 3: Real-time Features** ✅ In Progress
 - WebSocket integration
-- Real-time combat
 - Faction wars
 - Dynamic world state
 

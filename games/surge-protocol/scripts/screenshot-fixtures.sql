@@ -2,9 +2,6 @@
 -- Expects the character with handle 'ghost' to exist (the script creates it).
 
 INSERT OR IGNORE INTO item_definitions (id, code, name, description, item_type, rarity, weight_kg, base_price, max_stack_size, is_equippable, equipment_slot, has_durability) VALUES
-('shot-i1', 'SHOT_VEST', 'Reinforced Courier Vest', 'Ballistic vest cut for long hours in the saddle.', 'ARMOR', 'UNCOMMON', 3.2, 800, 1, 1, 'TORSO', 1),
-('shot-i2', 'SHOT_BLADE', 'Monomolecular Blade', 'Razor-sharp edge cuts through most materials.', 'WEAPON', 'UNCOMMON', 0.6, 250, 1, 1, 'WEAPON_MELEE', 1),
-('shot-i3', 'SHOT_MEDKIT', 'Medkit', 'Standard field medical kit.', 'CONSUMABLE', 'COMMON', 0.8, 50, 5, 0, NULL, 0),
 ('shot-i4', 'SHOT_LOCK', 'Lockpick Set', 'Electronic bypass tools.', 'TOOL', 'RARE', 0.2, 300, 1, 0, NULL, 1),
 ('shot-i5', 'SHOT_CHIP', 'Encrypted Data Chip', 'Contents unknown. Someone wants it back.', 'DATA', 'EPIC', 0.1, 1200, 1, 0, NULL, 0);
 
@@ -17,8 +14,8 @@ SELECT 'shot-fin', id, 2847, 14520 FROM characters WHERE handle = 'ghost';
 
 INSERT INTO character_inventory (id, character_id, item_definition_id, quantity, equipped_slot, current_durability)
 SELECT 'shot-inv-' || v.column1, c.id, v.column1, v.column2, v.column3, v.column4
-FROM characters c, (VALUES ('shot-i1', 1, 'TORSO', 78), ('shot-i2', 1, 'WEAPON_MELEE', 90),
-  ('shot-i3', 3, NULL, NULL), ('shot-i4', 1, NULL, 60), ('shot-i5', 1, NULL, NULL)) v
+FROM characters c, (VALUES ('item-courier-vest', 1, 'TORSO', NULL), ('item-monoblade', 1, 'WEAPON_MELEE', NULL),
+  ('item-medpatch', 3, NULL, NULL), ('item-kestrel', 1, NULL, NULL), ('shot-i4', 1, NULL, 60), ('shot-i5', 1, NULL, NULL)) v
 WHERE c.handle = 'ghost';
 
 INSERT OR REPLACE INTO character_skills (id, character_id, skill_id, current_level)
@@ -34,6 +31,12 @@ FROM characters c, (VALUES ('fact-union', 45, 'FRIENDLY', 1), ('fact-trauma', 24
   ('fact-omni', -12, 'NEUTRAL', 0), ('fact-tigers', -35, 'UNFRIENDLY', 0)) v
 WHERE c.handle = 'ghost';
 
+INSERT INTO combat_instances (id, encounter_id, character_id, started_at, ended_at, status, enemies_defeated, damage_dealt_by_player, damage_taken_by_player, outcome, rounds_elapsed)
+SELECT 'shot-fight-' || v.column1, v.column2, c.id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', v.column3), strftime('%Y-%m-%dT%H:%M:%fZ', 'now', v.column3), v.column4, v.column6, v.column7, v.column8, v.column4, v.column5
+FROM characters c, (VALUES (1, 'enc-strays', '-11 minutes', 'VICTORY', 4, 2, 37, 18), (2, 'enc-stripes', '-2 hours', 'RETREAT', 3, 1, 29, 44),
+  (3, 'enc-toll', '-1 day', 'VICTORY', 5, 2, 48, 23), (4, 'enc-repo', '-2 days', 'DEFEAT', 6, 1, 41, 100)) v
+WHERE c.handle = 'ghost';
+
 -- Two other couriers, one on each side of the Dispatch War
 INSERT OR REPLACE INTO characters (id, player_id, legal_name, handle, current_tier) VALUES
 ('shot-c1', 'shot', 'Ines Okafor', 'latchkey', 4), ('shot-c2', 'shot', 'Tomas Reyes', 'suit_and_tie', 5);
@@ -45,9 +48,9 @@ DELETE FROM faction_wars WHERE id IN ('shot-w1', 'shot-w2');
 UPDATE faction_wars SET status = 'ACTIVE', winner_faction_id = NULL, attacker_score = 450, defender_score = 620,
   last_tick_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ends_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+5 days', '+4 hours', '+30 minutes')
 WHERE id = 'war-dispatch';
-UPDATE war_objectives SET attacker_points = 120, defender_points = 85, captured_by_faction_id = NULL WHERE id = 'war-dispatch-1';
-UPDATE war_objectives SET attacker_points = 175, defender_points = 60, captured_by_faction_id = NULL WHERE id = 'war-dispatch-2';
-UPDATE war_objectives SET attacker_points = 40, defender_points = 200, captured_by_faction_id = 'fact-omni' WHERE id = 'war-dispatch-3';
+UPDATE war_objectives SET attacker_points = 120, defender_points = 85, captured_by_faction_id = NULL, captured_at = NULL WHERE id = 'war-dispatch-1';
+UPDATE war_objectives SET attacker_points = 175, defender_points = 60, captured_by_faction_id = NULL, captured_at = NULL WHERE id = 'war-dispatch-2';
+UPDATE war_objectives SET attacker_points = 40, defender_points = 200, captured_by_faction_id = 'fact-omni', captured_at = datetime('now', '-14 minutes') WHERE id = 'war-dispatch-3';
 INSERT OR REPLACE INTO war_contributions (id, war_id, character_id, faction_id, objective_id, contribution_type, points, created_at)
 SELECT 'shot-wc-' || v.column1, 'war-dispatch', v.column2, v.column3, v.column4, v.column5, v.column6,
   strftime('%Y-%m-%dT%H:%M:%SZ', 'now', v.column7)
