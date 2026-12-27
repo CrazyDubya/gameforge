@@ -5,7 +5,7 @@
  * - authService: Authentication (login, register, refresh)
  * - characterService: Character management
  * - missionService: Mission operations
- * - economyService: Trading and finances
+ * - economyService: Shops, haggling and the ledger
  * - factionService: Faction interactions and wars
  */
 
@@ -72,28 +72,15 @@ export {
 export {
   economyService,
   // Types
-  type Currency,
-  type Wallet,
-  type BalanceResponse,
-  type TransactionType,
-  type Transaction,
-  type TransactionHistoryResponse,
-  type VendorType,
-  type VendorSummary,
-  type VendorDetail,
-  type VendorItem,
-  type VendorInventory,
-  type VendorDetailsResponse,
-  type PaymentMethod,
-  type BuyRequest,
-  type BuyResponse,
-  type SellRequest,
-  type SellResponse,
-  type HaggleRequest,
+  type Market,
+  type Shop,
+  type ShopItem,
+  type StockItem,
+  type OwnedItem,
+  type TradeResult,
   type HaggleResult,
-  type HaggleResponse,
-  type TransferRequest,
-  type TransferResponse,
+  type Ledger,
+  type LedgerEntry,
 } from './economyService';
 
 // =============================================================================

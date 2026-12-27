@@ -230,6 +230,7 @@ describe('war operations', () => {
     expect(results.map((r) => r.status).sort()).toEqual([200, 429, 429]);
     expect(war().attacker_score).toBe(20);
     expect(credits()).toBe(150);
+    expect(db.raw.prepare('SELECT amount a, is_income i, balance_after b FROM financial_transactions').all()).toEqual([{ a: 100, i: 0, b: 150 }]);
   });
 
   it('does not sell supplies on credit, or take a score from the request', async () => {
@@ -271,6 +272,9 @@ describe('how wars end', () => {
 
     await Promise.all([1, 2, 3].map(() => ghost.call('GET', '/factions/wars/active')));
     expect(credits()).toBe(310);
+    expect(db.raw.prepare('SELECT character_id c, amount a, balance_after b, description d FROM financial_transactions').all()).toEqual([
+      { c: ghost.id, a: 60, b: 310, d: 'War spoils: The Dispatch War' },
+    ]);
     expect((await operate()).code).toBe('WAR_NOT_FOUND');
 
     const { data } = await ghost.call('GET', '/factions/wars/theater');

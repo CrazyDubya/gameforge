@@ -26,7 +26,6 @@ import { combatRoutes } from './api/combat';
 import { npcRoutes } from './api/npc';
 import { dialogueRoutes } from './api/dialogue';
 import { achievementRoutes } from './api/achievements';
-import { blackmarketRoutes } from './api/blackmarket';
 import { storyRoutes } from './api/story';
 import { abilityRoutes } from './api/abilities';
 import { progressionRoutes } from './api/progression';
@@ -42,7 +41,7 @@ import { worldstateRoutes } from './api/worldstate';
 import { proceduralRoutes } from './api/procedural';
 import { analyticsRoutes } from './api/analytics';
 import { enumRoutes } from './api/enums';
-import { dynamicRateLimit, expensiveRateLimit } from './middleware/rateLimit';
+import { dynamicRateLimit } from './middleware/rateLimit';
 import { loggingMiddleware, Logger, RequestTimer } from './utils/logger';
 
 // Environment bindings
@@ -58,6 +57,8 @@ type Bindings = {
 
   // Secrets
   JWT_SECRET: string;
+  /** 'on' opens the unfinished sections. Only for tests. */
+  UNFINISHED_API?: string;
   CF_MASTER_TOKEN: string;
   CF_ACCOUNT_ID: string;
 
@@ -94,6 +95,17 @@ app.get('/health', (c) => {
 app.route('/internal/tokens', tokenRoutes);
 app.route('/internal/admin', adminRoutes);
 
+// Sections nobody has finished: no page uses them, most take any character's id
+// without a login, and some change the world for everyone. They stay off until
+// they are reviewed; remove a section from this list to open it.
+const UNFINISHED = [
+  'abilities', 'achievements', 'analytics', 'contracts', 'dialogue', 'drones', 'npcs',
+  'procedural', 'progression', 'settings', 'story', 'worldstate',
+];
+for (const section of UNFINISHED) {
+  app.use(`/api/${section}/*`, async (c, next) => (c.env.UNFINISHED_API === 'on' ? next() : c.notFound()));
+}
+
 // API routes
 app.route('/api/auth', authRoutes);
 app.route('/api/characters', characterRoutes);
@@ -111,12 +123,6 @@ app.route('/api/combat', combatRoutes);
 app.route('/api/npcs', npcRoutes);
 app.route('/api/dialogue', dialogueRoutes);
 app.route('/api/achievements', achievementRoutes);
-
-// Black market routes with stricter rate limiting for transactions
-app.use('/api/blackmarket/buy', expensiveRateLimit());
-app.use('/api/blackmarket/sell', expensiveRateLimit());
-app.use('/api/blackmarket/service', expensiveRateLimit());
-app.route('/api/blackmarket', blackmarketRoutes);
 
 // Story and narrative routes
 app.route('/api/story', storyRoutes);
@@ -163,11 +169,7 @@ app.route('/api/analytics', analyticsRoutes);
 // Enum reference data routes
 app.route('/api/enums', enumRoutes);
 
-// Economy routes with stricter rate limiting for transactions
-app.use('/api/economy/vendors/*/buy', expensiveRateLimit());
-app.use('/api/economy/vendors/*/sell', expensiveRateLimit());
-app.use('/api/economy/vendors/*/haggle', expensiveRateLimit());
-app.use('/api/economy/transfer', expensiveRateLimit());
+// Shops and the ledger
 app.route('/api/economy', economyRoutes);
 
 // WebSocket upgrade endpoints for Durable Objects

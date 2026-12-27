@@ -60,11 +60,13 @@ src/
 │   ├── character/      # Character CRUD operations
 │   ├── mission/        # Mission system
 │   ├── faction/        # Faction & war system
+│   ├── economy/        # Shops, haggling & ledger
 │   └── admin/          # Internal admin routes
 ├── cache/              # KV caching layer
 ├── db/                 # Database queries & seeding
 ├── game/
 │   ├── combat/         # Fight rules and enemies
+│   ├── economy/        # Shop prices, stock and haggling
 │   └── mechanics/      # Core game systems
 │       ├── dice.ts     # 2d6 resolution engine
 │       └── rating.ts   # Carrier rating system
@@ -238,9 +240,15 @@ wrangler deploy --env staging
 - [ ] Durable Objects migrations complete
 - [ ] Custom domain configured (optional)
 
+## Unfinished API sections
+
+Twelve route groups (abilities, contracts, story and others) answer 404 because
+most of them do not check who is calling. See "Unfinished sections" in
+[API_ROUTES.md](./API_ROUTES.md) before you turn one on.
+
 ## Database Schema
 
-The whole database (145 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
+The whole database (146 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
 
 - **Character System**: Progression, attributes, rating mechanics
 - **Augmentation**: Cybernetics, humanity tracking

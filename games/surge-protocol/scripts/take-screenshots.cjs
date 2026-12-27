@@ -177,6 +177,18 @@ async function desktop(browser) {
   await shot(page, 'app-war-theater', /^Live$/);
   await page.getByRole('button', { name: 'Go' }).first().click(); // supplies: no roll
   await shot(page, 'app-war-operation', /^Ready in/);
+  await page.goto(`${UI}/market`);
+  await shot(page, 'app-market', 'Courier Helmet');
+  await page.getByRole('button', { name: 'One more' }).first().click();
+  await page.getByRole('button', { name: /^Buy 2/ }).click();
+  await page.getByText(/^Bought 2×/).waitFor();
+  await page.getByRole('button', { name: /^The Quiet Crate/ }).click();
+  await page.getByRole('button', { name: /^Haggle/ }).click();
+  await shot(page, 'app-market-black', /^(You haggled|Your haggling)/);
+  await page.goto(`${UI}/market/sell`);
+  await shot(page, 'app-market-sell', 'Kestrel');
+  await page.goto(`${UI}/market/ledger`);
+  await shot(page, 'app-market-ledger', 'Ambulance');
   await page.context().close();
 }
 
@@ -232,6 +244,8 @@ async function mobile(browser) {
   await shot(page, 'mobile-war-theater', /^Live$/);
   await page.goto(`${UI}/combat`);
   await shot(page, 'mobile-combat', 'Stripes on Chrome Row');
+  await page.goto(`${UI}/market`);
+  await shot(page, 'mobile-market', 'Courier Helmet');
   await page.context().close();
 }
 

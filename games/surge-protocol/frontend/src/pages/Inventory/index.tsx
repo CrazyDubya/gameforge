@@ -4,10 +4,10 @@
  * Integrates with stores for real-time data.
  */
 
-import { useState } from 'preact/hooks';
+import { useLocation } from 'wouter-preact';
 import type { InventoryItem as InventoryItemType } from '@/types';
 import { Button, Card, Skeleton } from '@components/ui';
-import { InventoryGrid, ItemDetail, VendorSellModal } from '@components/game';
+import { InventoryGrid, ItemDetail } from '@components/game';
 import { useInventoryData } from '@/hooks';
 import { toast } from '@/stores/uiStore';
 import {
@@ -25,8 +25,7 @@ import {
 import styles from './Inventory.module.css';
 
 export function Inventory() {
-  // Local state
-  const [showSellModal, setShowSellModal] = useState(false);
+  const [, navigate] = useLocation();
 
   // Load data via hook
   const {
@@ -124,28 +123,6 @@ export function Inventory() {
     }
   };
 
-  const handleSell = () => {
-    if (selectedItem.value) {
-      setShowSellModal(true);
-    }
-  };
-
-  const handleSellConfirm = async (itemId: string, quantity: number, vendorId?: string) => {
-    const item = items.value.find((i) => i.id === itemId);
-    if (item) {
-      const sellPrice = Math.floor((item.baseValue || 0) * 0.6 * quantity);
-      if (vendorId) {
-        toast.success(`Sold ${quantity}x ${item.name} for ₡${sellPrice.toLocaleString()}`);
-      } else {
-        toast.success(`Quick sold ${quantity}x ${item.name} for ₡${sellPrice.toLocaleString()}`);
-      }
-      // Refresh inventory after successful sale
-      refresh();
-    }
-    setShowSellModal(false);
-    selectItem(null);
-  };
-
   // Loading state
   if (isLoading && inventoryItems.length === 0) {
     return (
@@ -220,7 +197,7 @@ export function Inventory() {
           <div class={styles.quickStat}>
             <span class={styles.quickStatLabel}>Total Value</span>
             <span class={`${styles.quickStatValue} ${styles.highlight}`}>
-              ₡{totalInventoryValue.value.toLocaleString()}
+              ¥{totalInventoryValue.value.toLocaleString()}
             </span>
           </div>
         </div>
@@ -231,7 +208,7 @@ export function Inventory() {
           onUse={handleUse}
           onEquip={handleEquip}
           onDrop={handleDrop}
-          onSell={handleSell}
+          onSell={selectedInventoryItem?.equipped ? undefined : () => navigate('/market/sell')}
         />
 
         {/* Equipped Items */}
@@ -267,15 +244,6 @@ export function Inventory() {
           </Button>
         </div>
       </aside>
-
-      {/* Vendor Sell Modal */}
-      {showSellModal && selectedInventoryItem && (
-        <VendorSellModal
-          item={selectedInventoryItem}
-          onSell={handleSellConfirm}
-          onClose={() => setShowSellModal(false)}
-        />
-      )}
     </div>
   );
 }

@@ -129,6 +129,7 @@ describe('fights', () => {
     fight = await finish(fight);
     expect(fight).toMatchObject({ outcome: 'VICTORY', rewards: { xp: 15, credits: 35, bill: 0 } });
     expect([credits() - before, me().current_xp, me().current_health]).toEqual([35, 15, fight.player.hp]);
+    expect(row('SELECT COUNT(*) n, SUM(amount) a, balance_after b FROM financial_transactions')).toEqual({ n: 1, a: 35, b: credits() });
     expect(row('SELECT status, enemies_defeated d FROM combat_instances')).toEqual({ status: 'VICTORY', d: 2 });
 
     expect((await turn(fight, { type: 'END' })).code).toBe('FIGHT_OVER');
@@ -183,6 +184,7 @@ describe('fights', () => {
     for (let i = 0; i < 20 && !state.outcome; i++) state = (await turn(state, { type: 'END' })).data.fight;
     expect(state).toMatchObject({ outcome: 'DEFEAT', rewards: { xp: 0, credits: 0, bill: 25 } });
     expect([credits(), me().current_health, me().is_dead]).toEqual([0, 25, 0]);
+    expect(row('SELECT transaction_type t, amount a, balance_after b FROM financial_transactions')).toEqual({ t: 'MEDICAL', a: 25, b: 0 });
   });
 
   it('allows one fight at a time and nobody else in it', async () => {

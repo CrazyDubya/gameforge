@@ -59,7 +59,7 @@ async function loadCharacterRow(characterId: string): Promise<void> {
   }
 }
 
-async function loadFinances(characterId: string): Promise<void> {
+export async function loadFinances(characterId: string): Promise<void> {
   try {
     const { finances } = await characterService.getInventory(characterId);
     setFinances(finances ?? null);

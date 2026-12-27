@@ -338,7 +338,7 @@ export function Character() {
         {/* Credits */}
         <div class={styles.creditsCard}>
           <span class={styles.creditsLabel}>Credits</span>
-          <span class={styles.creditsValue}>₡{totalCredits.value.toLocaleString()}</span>
+          <span class={styles.creditsValue}>¥{totalCredits.value.toLocaleString()}</span>
         </div>
 
         {/* Reputation */}

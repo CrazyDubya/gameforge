@@ -18,7 +18,7 @@ interface Tier {
   tier: ReputationTier;
   /** Lowest reputation in this tier */
   from: number;
-  /** Extra pay on the faction's jobs */
+  /** Extra pay on the faction's jobs, and the discount in their shops */
   payBonus: number;
   rank: string;
   perk?: string;
@@ -26,14 +26,14 @@ interface Tier {
 
 /** Best tier first. */
 const TIERS: Tier[] = [
-  { tier: 'REVERED', from: 90, payBonus: 0.2, rank: 'CAPTAIN', perk: '20% extra pay on their jobs' },
-  { tier: 'ALLIED', from: 60, payBonus: 0.1, rank: 'OPERATIVE', perk: '10% extra pay on their jobs' },
+  { tier: 'REVERED', from: 90, payBonus: 0.2, rank: 'CAPTAIN', perk: '20% extra pay on their jobs, and 20% off in their shops' },
+  { tier: 'ALLIED', from: 60, payBonus: 0.1, rank: 'OPERATIVE', perk: '10% extra pay on their jobs, and 10% off in their shops' },
   {
     tier: 'FRIENDLY',
     from: JOIN_REPUTATION,
     payBonus: 0.05,
     rank: 'INITIATE',
-    perk: 'Trusted jobs, 5% extra pay, and a place on their side in a war',
+    perk: 'Trusted jobs, 5% extra pay, 5% off in their shops, and a place on their side in a war',
   },
   { tier: 'NEUTRAL', from: -19, payBonus: 0, rank: 'INITIATE' },
   { tier: 'UNFRIENDLY', from: -59, payBonus: 0, rank: 'INITIATE' },

@@ -43,6 +43,7 @@ import {
   getCheckpoints,
   parseCheckpointData,
 } from './checkpoints';
+import { ledgerStatement } from '../../db/money';
 import { FightError, startMissionFight } from '../combat/fights';
 import {
   type DistrictEvent,
@@ -1007,6 +1008,11 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
            updated_at = datetime('now')`
       )
       .bind(nanoid(), characterId, finalCredits, finalCredits),
+    ...(finalCredits > 0
+      ? [ledgerStatement(c.env.DB, {
+          characterId, type: 'DELIVERY_PAYMENT', change: finalCredits, description: mission.name, missionId: mission.id,
+        })]
+      : []),
     c.env.DB
       .prepare(
         `UPDATE characters
