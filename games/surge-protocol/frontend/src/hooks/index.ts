@@ -12,6 +12,7 @@ export type { WebSocketOptions, WebSocketHook, WebSocketState } from './useWebSo
 
 export { useWorldClock } from './useWorldClock';
 export { useFights } from './useFights';
+export { useAchievements, useRankings } from './useAchievements';
 export { useMarket } from './useMarket';
 export { useProgression, type ProgressionState } from './useProgression';
 

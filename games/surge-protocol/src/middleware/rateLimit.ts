@@ -4,7 +4,7 @@
  * Sliding window rate limiter using Cloudflare KV.
  *
  * Limits:
- * - Authenticated users: 100 requests/minute
+ * - Authenticated users: 300 requests/minute
  * - Unauthenticated users: 20 requests/minute
  * - Expensive operations: 10 requests/minute
  */
@@ -23,8 +23,8 @@ export interface RateLimitConfig {
 
 // Default configurations
 export const RATE_LIMITS = {
-  /** Standard authenticated user limit */
-  authenticated: { maxRequests: 100, windowSeconds: 60 },
+  /** Requests with a login. A page makes about eight, and a household shares an address. */
+  authenticated: { maxRequests: 300, windowSeconds: 60 },
   /** Standard unauthenticated user limit */
   unauthenticated: { maxRequests: 20, windowSeconds: 60 },
   /** Expensive operations (economy, combat actions) */

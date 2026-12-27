@@ -1,486 +1,225 @@
 /**
- * Integration tests for Achievements System API.
- *
- * Tests for achievement definitions, progress tracking, and leaderboards.
+ * Achievements, titles and rankings on the real schema.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import app from '../../src/index';
-import { createMockEnv, createTestRequest, parseJsonResponse, type MockEnv } from '../helpers/mock-env';
+import { addCharacterXP, xpStatement } from '../../src/db';
+import { STATS } from '../../src/game/achievements';
+import { TIER_XP, tierForXp } from '../../src/game/progression';
+import { createMockEnv, createTestRequest } from '../helpers/mock-env';
+import { SqliteD1 } from '../helpers/sqlite-d1';
 
-describe('Achievements System Integration', () => {
-  let env: MockEnv;
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
-  beforeEach(async () => {
-    env = createMockEnv();
+let db: SqliteD1;
+let env: any;
+let ghost: Player;
 
-    // Seed achievement definitions
-    env.DB._seed('achievement_definitions', [
-      {
-        id: 'ach-first-blood',
-        code: 'FIRST_BLOOD',
-        name: 'First Blood',
-        description: 'Win your first combat encounter',
-        flavor_text: 'Everyone remembers their first.',
-        category: 'COMBAT',
-        achievement_type: 'INSTANT',
-        rarity: 'COMMON',
-        points: 10,
-        icon_asset: 'achievements/first_blood.png',
-        unlock_method: 'COMBAT_WIN',
-        unlock_conditions: null,
-        counter_target: null,
-        counter_stat: null,
-        is_secret: 0,
-        is_progressive: 0,
-        tier: 1,
-        prerequisite_achievements: null,
-        display_order: 1,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: 'ach-serial-killer',
-        code: 'SERIAL_KILLER',
-        name: 'Serial Killer',
-        description: 'Defeat 100 enemies in combat',
-        flavor_text: 'Some people just have a gift.',
-        category: 'COMBAT',
-        achievement_type: 'COUNTER',
-        rarity: 'RARE',
-        points: 50,
-        icon_asset: 'achievements/serial_killer.png',
-        unlock_method: 'COUNTER',
-        unlock_conditions: JSON.stringify({ stat: 'enemies_killed', target: 100 }),
-        counter_target: 100,
-        counter_stat: 'enemies_killed',
-        is_secret: 0,
-        is_progressive: 1,
-        tier: 2,
-        prerequisite_achievements: JSON.stringify(['FIRST_BLOOD']),
-        display_order: 2,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: 'ach-chrome-addict',
-        code: 'CHROME_ADDICT',
-        name: 'Chrome Addict',
-        description: 'Install 10 different augmentations',
-        flavor_text: 'More machine than human.',
-        category: 'EXPLORATION',
-        achievement_type: 'COUNTER',
-        rarity: 'UNCOMMON',
-        points: 25,
-        icon_asset: 'achievements/chrome_addict.png',
-        unlock_method: 'COUNTER',
-        unlock_conditions: JSON.stringify({ stat: 'augments_installed', target: 10 }),
-        counter_target: 10,
-        counter_stat: 'augments_installed',
-        is_secret: 0,
-        is_progressive: 1,
-        tier: 1,
-        prerequisite_achievements: null,
-        display_order: 10,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: 'ach-secret-ending',
-        code: 'SECRET_ENDING',
-        name: '???',
-        description: 'Find the hidden ending',
-        flavor_text: 'Some paths are not meant to be found.',
-        category: 'STORY_PROGRESS',
-        achievement_type: 'INSTANT',
-        rarity: 'LEGENDARY',
-        points: 100,
-        icon_asset: 'achievements/secret_ending.png',
-        unlock_method: 'EVENT',
-        unlock_conditions: JSON.stringify({ event: 'secret_ending_found' }),
-        counter_target: null,
-        counter_stat: null,
-        is_secret: 1,
-        is_progressive: 0,
-        tier: 3,
-        prerequisite_achievements: null,
-        display_order: 100,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ]);
+interface Player {
+  id: string;
+  call: (method: string, path: string, body?: unknown) => Promise<{ status: number; data: any; code?: string }>;
+}
 
-    // Seed characters
-    env.DB._seed('characters', [
-      {
-        id: 'char-player-1',
-        user_id: 'user-1',
-        name: 'V',
-        tier: 2,
-      },
-      {
-        id: 'char-player-2',
-        user_id: 'user-2',
-        name: 'Johnny',
-        tier: 3,
-      },
-    ]);
+function client(token = ''): Player['call'] {
+  return async (method, path, body) => {
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const response = await app.fetch(createTestRequest(method, `/api${path}`, { body, headers }), env);
+    const json = (await response.json()) as any;
+    return { status: response.status, data: json.data, code: json.errors?.[0]?.code };
+  };
+}
 
-    // Seed character achievements
-    env.DB._seed('character_achievements', [
-      {
-        id: 'ca-1',
-        character_id: 'char-player-1',
-        achievement_id: 'ach-first-blood',
-        status: 'COMPLETED',
-        unlocked_at: new Date(Date.now() - 86400000).toISOString(),
-        progress_current: null,
-        progress_target: null,
-        created_at: new Date(Date.now() - 86400000).toISOString(),
-        updated_at: new Date(Date.now() - 86400000).toISOString(),
-      },
-      {
-        id: 'ca-2',
-        character_id: 'char-player-1',
-        achievement_id: 'ach-serial-killer',
-        status: 'IN_PROGRESS',
-        unlocked_at: null,
-        progress_current: 42,
-        progress_target: 100,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      {
-        id: 'ca-3',
-        character_id: 'char-player-2',
-        achievement_id: 'ach-first-blood',
-        status: 'COMPLETED',
-        unlocked_at: new Date(Date.now() - 172800000).toISOString(),
-        progress_current: null,
-        progress_target: null,
-        created_at: new Date(Date.now() - 172800000).toISOString(),
-        updated_at: new Date(Date.now() - 172800000).toISOString(),
-      },
-      {
-        id: 'ca-4',
-        character_id: 'char-player-2',
-        achievement_id: 'ach-serial-killer',
-        status: 'COMPLETED',
-        unlocked_at: new Date(Date.now() - 86400000).toISOString(),
-        progress_current: 100,
-        progress_target: 100,
-        created_at: new Date().toISOString(),
-        updated_at: new Date(Date.now() - 86400000).toISOString(),
-      },
-    ]);
+async function newPlayer(handle: string): Promise<Player> {
+  const user = await client()('POST', '/auth/register', { email: `${handle}@example.test`, password: 'a-long-Passw0rd!' });
+  const { data } = await client(user.data.accessToken)('POST', '/characters', {
+    legalName: 'Marcus Chen', handle, sex: 'MALE', age: 27,
+    attributes: { PWR: 4, END: 6, AGI: 7, VEL: 8, INT: 4, PRC: 6, RSN: 5, PRE: 5, EMP: 4 },
+  });
+  const id = data.character.id;
+  const selected = await client(user.data.accessToken)('POST', `/characters/${id}/select`);
+  return { id, call: client(selected.data.accessToken) };
+}
 
-    // Seed milestone definitions
-    env.DB._seed('milestone_definitions', [
-      {
-        id: 'mile-kills',
-        code: 'TOTAL_KILLS',
-        name: 'Kill Count',
-        description: 'Track total enemies defeated',
-        milestone_type: 'LIFETIME_STAT',
-        tracked_stat: 'enemies_killed',
-        thresholds: JSON.stringify([10, 50, 100, 500, 1000]),
-        rewards_per_tier: JSON.stringify([10, 25, 50, 100, 250]),
-        icon_asset: 'milestones/kills.png',
-        display_order: 1,
-        created_at: new Date().toISOString(),
-      },
-      {
-        id: 'mile-missions',
-        code: 'MISSIONS_COMPLETED',
-        name: 'Mission Master',
-        description: 'Complete missions',
-        milestone_type: 'LIFETIME_STAT',
-        tracked_stat: 'missions_completed',
-        thresholds: JSON.stringify([1, 10, 25, 50, 100]),
-        rewards_per_tier: JSON.stringify([5, 15, 30, 75, 150]),
-        icon_asset: 'milestones/missions.png',
-        display_order: 2,
-        created_at: new Date().toISOString(),
-      },
-    ]);
+const row = (sql: string) => db.raw.prepare(sql).get() as any;
+const deliver = (player: Player, n: number) =>
+  db.raw.exec(`UPDATE characters SET total_deliveries = ${n} WHERE id = '${player.id}'`);
+const claim = (code: string, player = ghost) => player.call('POST', `/achievements/${code}/claim`);
+const find = async (code: string) =>
+  (await ghost.call('GET', '/achievements')).data.achievements.find((a: any) => a.code === code);
+const credits = () =>
+  row(`SELECT primary_currency_balance AS n FROM character_finances WHERE character_id = '${ghost.id}'`).n;
 
-    // Seed leaderboard entries
-    env.DB._seed('leaderboard_entries', [
-      {
-        id: 'lb-1',
-        leaderboard_type: 'ACHIEVEMENT_POINTS',
-        character_id: 'char-player-1',
-        score: 60,
-        rank: 2,
-        recorded_at: new Date().toISOString(),
-      },
-      {
-        id: 'lb-2',
-        leaderboard_type: 'ACHIEVEMENT_POINTS',
-        character_id: 'char-player-2',
-        score: 160,
-        rank: 1,
-        recorded_at: new Date().toISOString(),
-      },
-      {
-        id: 'lb-3',
-        leaderboard_type: 'SPEEDRUN_MAIN',
-        character_id: 'char-player-2',
-        score: 3600000, // 1 hour in ms
-        rank: 1,
-        recorded_at: new Date().toISOString(),
-      },
+beforeEach(async () => {
+  db = new SqliteD1();
+  env = { ...createMockEnv(), DB: db, UNFINISHED_API: undefined };
+  ghost = await newPlayer('ghost');
+});
+
+describe('the list', () => {
+  it('needs a login, and has no route to report progress', async () => {
+    expect((await client()('GET', '/achievements')).status).toBe(401);
+    expect((await client()('GET', '/achievements/rankings')).status).toBe(401);
+    expect((await client()('POST', '/achievements/FIRST_DROP/claim')).status).toBe(401);
+    expect((await ghost.call('POST', '/achievements/FIRST_DROP/progress', { amount: 1 })).status).toBe(404);
+    expect((await ghost.call('POST', '/achievements/FIRST_DROP/unlock')).status).toBe(404);
+    expect((await ghost.call('POST', '/leaderboards/any/submit', { score: 9999 })).status).toBe(404);
+  });
+
+  it('starts empty for a new courier', async () => {
+    const { data } = await ghost.call('GET', '/achievements');
+    expect(data.achievements).toHaveLength(28);
+    expect(data.achievements.filter((a: any) => a.ready || a.claimedAt)).toEqual([]);
+    expect(data).toMatchObject({ points: { earned: 0 }, title: null });
+  });
+
+  it('only names stats that exist', () => {
+    const used = db.raw.prepare('SELECT DISTINCT counter_type AS stat FROM achievement_definitions').all() as any[];
+    for (const { stat } of used) expect(STATS).toHaveProperty(stat);
+  });
+
+  it('matches the content it describes', () => {
+    expect(row("SELECT COUNT(*) AS n FROM combat_encounters WHERE encounter_type = 'STREET'").n).toBe(5);
+    expect(row('SELECT COUNT(*) AS n FROM vendor_inventories').n).toBe(5);
+    expect(row("SELECT name FROM combat_encounters WHERE id = 'enc-collector'").name).toBe('The Collector');
+  });
+
+  it('counts fights, trades, standing and wars from their own records', async () => {
+    const fight = db.raw.prepare(
+      `INSERT INTO combat_instances (id, character_id, encounter_id, outcome, ended_at, damage_taken_by_player)
+       VALUES (?, ?, ?, ?, '2026-01-01', ?)`
+    );
+    fight.run('f1', ghost.id, 'enc-toll', 'VICTORY', 5);
+    fight.run('f2', ghost.id, 'enc-toll', 'VICTORY', 0);
+    fight.run('f3', ghost.id, 'enc-collector', 'VICTORY', 9);
+    fight.run('f4', ghost.id, 'enc-strays', 'DEFEAT', 9);
+    fight.run('f5', ghost.id, 'enc-ambush', 'VICTORY', 9);
+    const visit = db.raw.prepare('INSERT INTO vendor_visits VALUES (?, ?, ?, ?, ?)');
+    visit.run(ghost.id, 'shop-nightlight', '2026-01-01', -0.1, '{"item-medpatch":1}');
+    visit.run(ghost.id, 'shop-nightlight', '2026-01-02', 0.05, '{"item-medpatch":1}');
+    db.raw
+      .prepare(
+        `INSERT INTO character_reputations (id, character_id, faction_id, current_value)
+         SELECT 'r-' || id, ?, id, 35 FROM factions WHERE id = 'fact-union' ON CONFLICT DO UPDATE SET current_value = 35`
+      )
+      .run(ghost.id);
+
+    expect(await find('HARD_TO_MOVE')).toMatchObject({ value: 4 });
+    expect(await find('EVERY_CORNER')).toMatchObject({ value: 2 });
+    expect(await find('UNTOUCHED')).toMatchObject({ ready: true });
+    expect(await find('DEBT_SETTLED')).toMatchObject({ ready: true });
+    expect(await find('EVERY_COUNTER')).toMatchObject({ value: 1 });
+    expect(await find('SILVER_TONGUE')).toMatchObject({ value: 1 });
+    expect(await find('REVERED')).toMatchObject({ value: 35 });
+    expect(await find('A_FRIEND')).toMatchObject({ value: 20, ready: true });
+  });
+
+  it('keeps a claimed achievement if the number falls', async () => {
+    deliver(ghost, 1);
+    await claim('FIRST_DROP');
+    deliver(ghost, 0);
+    expect(await find('FIRST_DROP')).toMatchObject({ value: 1, ready: false, claimedAt: expect.any(String) });
+  });
+});
+
+describe('claiming', () => {
+  it('pays XP and credits, and writes the ledger', async () => {
+    deliver(ghost, 10);
+    const before = credits();
+    const { data } = await claim('REGULAR');
+    expect(data.points.earned).toBe(10);
+    expect(credits()).toBe(before + 100);
+    expect(row(`SELECT current_xp, lifetime_xp FROM characters WHERE id = '${ghost.id}'`)).toEqual({ current_xp: 25, lifetime_xp: 25 });
+    expect(row('SELECT description, amount, balance_after FROM financial_transactions')).toEqual({
+      description: 'Achievement: A Regular', amount: 100, balance_after: before + 100,
+    });
+  });
+
+  it('refuses what is not reached or does not exist, and pays nothing', async () => {
+    const before = credits();
+    expect((await claim('FIRST_DROP')).code).toBe('NOT_REACHED');
+    expect((await claim('NOPE')).status).toBe(404);
+    expect(credits()).toBe(before);
+    expect(row(`SELECT lifetime_xp AS n FROM characters WHERE id = '${ghost.id}'`).n).toBe(0);
+  });
+
+  it('pays once, even for five clicks at once', async () => {
+    deliver(ghost, 1);
+    const before = credits();
+    const results = await Promise.all([1, 2, 3, 4, 5].map(() => claim('FIRST_DROP')));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409, 409, 409]);
+    expect(credits()).toBe(before + 25);
+    expect(row(`SELECT lifetime_xp AS n FROM characters WHERE id = '${ghost.id}'`).n).toBe(10);
+  });
+
+  it('can raise the tier', async () => {
+    db.raw.exec(`UPDATE characters SET lifetime_xp = 95, total_deliveries = 1 WHERE id = '${ghost.id}'`);
+    await claim('FIRST_DROP');
+    expect(row(`SELECT current_tier AS n FROM characters WHERE id = '${ghost.id}'`).n).toBe(2);
+  });
+});
+
+describe('XP in the database', () => {
+  it('reaches the same tier as the rules, and never loses one', async () => {
+    for (const start of TIER_XP) {
+      for (const total of [start, start + 1, Math.max(0, start - 1)]) {
+        db.raw.exec(`UPDATE characters SET current_tier = 1, lifetime_xp = 0 WHERE id = '${ghost.id}'`);
+        await xpStatement(db as any, ghost.id, total).run();
+        expect(row(`SELECT current_tier AS n FROM characters WHERE id = '${ghost.id}'`).n, `${total}`).toBe(tierForXp(total));
+      }
+    }
+    db.raw.exec(`UPDATE characters SET current_tier = 5, lifetime_xp = 0 WHERE id = '${ghost.id}'`);
+    await addCharacterXP(db as any, ghost.id, 10);
+    expect(row(`SELECT current_tier AS n FROM characters WHERE id = '${ghost.id}'`).n).toBe(5);
+  });
+});
+
+describe('titles', () => {
+  const setTitle = (code: string | null) => ghost.call('POST', '/achievements/title', { code });
+
+  it('can be shown once earned, changed and removed', async () => {
+    expect((await setTitle('ROAD_WORN')).code).toBe('NOT_EARNED');
+    deliver(ghost, 200);
+    expect((await setTitle('ROAD_WORN')).code).toBe('NOT_EARNED'); // reached, but not claimed
+    await claim('ROAD_WORN');
+    await claim('GRID_LEGEND');
+    await claim('FIRST_DROP');
+    expect((await setTitle('ROAD_WORN')).data.title).toEqual({ code: 'ROAD_WORN', text: 'Road Worn' });
+    expect((await setTitle('GRID_LEGEND')).data.title.code).toBe('GRID_LEGEND');
+    expect((await setTitle('FIRST_DROP')).code).toBe('NOT_EARNED'); // has no title
+    expect((await setTitle(null)).data.title).toBeNull();
+  });
+});
+
+describe('rankings', () => {
+  const deliveries = async () =>
+    (await ghost.call('GET', '/achievements/rankings')).data.boards.find((b: any) => b.stat === 'DELIVERIES').entries;
+
+  it('rank couriers, share a place on a tie, and show titles', async () => {
+    expect(await deliveries()).toEqual([]);
+    const [nova, rook] = [await newPlayer('nova'), await newPlayer('rook')];
+    deliver(ghost, 50);
+    deliver(nova, 60);
+    deliver(rook, 50);
+    await claim('ROAD_WORN');
+    await ghost.call('POST', '/achievements/title', { code: 'ROAD_WORN' });
+    expect(await deliveries()).toEqual([
+      { rank: 1, handle: 'nova', tier: 1, score: 60, isMe: false, title: null },
+      { rank: 2, handle: 'ghost', tier: 1, score: 50, isMe: true, title: 'Road Worn' },
+      { rank: 2, handle: 'rook', tier: 1, score: 50, isMe: false, title: null },
     ]);
   });
 
-  // ==========================================================================
-  // ACHIEVEMENT DEFINITION ENDPOINTS
-  // ==========================================================================
-
-  describe('GET /api/achievements', () => {
-    it('should list all achievements', async () => {
-      const req = createTestRequest('GET', '/api/achievements');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.success).toBe(true);
-      expect(body.data.achievements).toHaveLength(4);
-    });
-
-    it('should filter by category', async () => {
-      const req = createTestRequest('GET', '/api/achievements?category=COMBAT');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.achievements).toHaveLength(2);
-      expect(body.data.achievements[0].category).toBe('COMBAT');
-    });
-
-    it('should filter by rarity', async () => {
-      const req = createTestRequest('GET', '/api/achievements?rarity=LEGENDARY');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.achievements).toHaveLength(1);
-    });
-
-    it('should exclude secret achievements by default', async () => {
-      const req = createTestRequest('GET', '/api/achievements?include_secret=false');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.achievements).toHaveLength(3); // All except secret
-    });
-  });
-
-  describe('GET /api/achievements/categories', () => {
-    it('should list categories with counts', async () => {
-      const req = createTestRequest('GET', '/api/achievements/categories');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.categories).toBeDefined();
-    });
-  });
-
-  describe('GET /api/achievements/:id', () => {
-    it('should return achievement details', async () => {
-      const req = createTestRequest('GET', '/api/achievements/ach-first-blood');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.achievement.id).toBe('ach-first-blood');
-      expect(body.data.achievement.name).toBe('First Blood');
-    });
-
-    it('should return 404 for non-existent achievement', async () => {
-      const req = createTestRequest('GET', '/api/achievements/fake-achievement');
-      const res = await app.fetch(req, env);
-
-      expect(res.status).toBe(404);
-    });
-  });
-
-  // ==========================================================================
-  // CHARACTER ACHIEVEMENT ENDPOINTS
-  // ==========================================================================
-
-  describe('GET /api/achievements/character', () => {
-    it('should return character achievement progress', async () => {
-      const req = createTestRequest('GET', '/api/achievements/character?characterId=char-player-1');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.achievements).toBeDefined();
-    });
-
-    it('should require characterId', async () => {
-      const req = createTestRequest('GET', '/api/achievements/character');
-      const res = await app.fetch(req, env);
-
-      expect(res.status).toBe(400);
-    });
-
-    it('should filter by status', async () => {
-      const req = createTestRequest('GET', '/api/achievements/character?characterId=char-player-1&status=COMPLETED');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.achievements.every((a: { status: string }) => a.status === 'COMPLETED')).toBe(true);
-    });
-  });
-
-  describe('GET /api/achievements/character/recent', () => {
-    it('should return recently unlocked achievements', async () => {
-      const req = createTestRequest('GET', '/api/achievements/character/recent?characterId=char-player-1');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.achievements).toBeDefined();
-    });
-  });
-
-  describe('POST /api/achievements/:id/progress', () => {
-    it('should update counter-based progress', async () => {
-      const req = createTestRequest('POST', '/api/achievements/ach-serial-killer/progress', {
-        body: {
-          characterId: 'char-player-1',
-          increment: 10,
-        },
-      });
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.success).toBe(true);
-      expect(body.data.progress.current).toBe(52); // 42 + 10
-    });
-
-    it('should unlock achievement when target reached', async () => {
-      const req = createTestRequest('POST', '/api/achievements/ach-serial-killer/progress', {
-        body: {
-          characterId: 'char-player-1',
-          increment: 100, // Will push over 100
-        },
-      });
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.unlocked).toBe(true);
-    });
-  });
-
-  describe('POST /api/achievements/:id/unlock', () => {
-    it('should directly unlock an achievement', async () => {
-      const req = createTestRequest('POST', '/api/achievements/ach-chrome-addict/unlock', {
-        body: {
-          characterId: 'char-player-1',
-        },
-      });
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(201);
-      expect(body.success).toBe(true);
-      expect(body.data.unlocked).toBe(true);
-    });
-
-    it('should return conflict for already unlocked achievement', async () => {
-      const req = createTestRequest('POST', '/api/achievements/ach-first-blood/unlock', {
-        body: {
-          characterId: 'char-player-1',
-        },
-      });
-      const res = await app.fetch(req, env);
-
-      expect(res.status).toBe(409);
-    });
-  });
-
-  // ==========================================================================
-  // MILESTONE ENDPOINTS
-  // ==========================================================================
-
-  describe('GET /api/achievements/milestones', () => {
-    it('should list milestone definitions', async () => {
-      const req = createTestRequest('GET', '/api/achievements/milestones');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.milestones).toHaveLength(2);
-    });
-  });
-
-  describe('GET /api/achievements/milestones/character', () => {
-    it('should return character milestone progress', async () => {
-      const req = createTestRequest('GET', '/api/achievements/milestones/character?characterId=char-player-1');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.milestones).toBeDefined();
-    });
-  });
-
-  // ==========================================================================
-  // LEADERBOARD ENDPOINTS
-  // ==========================================================================
-
-  describe('GET /api/achievements/leaderboards', () => {
-    it('should list leaderboard types', async () => {
-      const req = createTestRequest('GET', '/api/achievements/leaderboards');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.leaderboards).toBeDefined();
-    });
-  });
-
-  describe('GET /api/achievements/leaderboards/:type', () => {
-    it('should return leaderboard entries', async () => {
-      const req = createTestRequest('GET', '/api/achievements/leaderboards/ACHIEVEMENT_POINTS');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.entries).toHaveLength(2);
-      expect(body.data.entries[0].rank).toBe(1);
-    });
-
-    it('should support pagination', async () => {
-      const req = createTestRequest('GET', '/api/achievements/leaderboards/ACHIEVEMENT_POINTS?limit=1');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.entries).toHaveLength(1);
-    });
-  });
-
-  // ==========================================================================
-  // STATS ENDPOINTS
-  // ==========================================================================
-
-  describe('GET /api/achievements/stats', () => {
-    it('should return global achievement stats', async () => {
-      const req = createTestRequest('GET', '/api/achievements/stats');
-      const res = await app.fetch(req, env);
-      const body = await parseJsonResponse(res);
-
-      expect(res.status).toBe(200);
-      expect(body.data.total_achievements).toBeDefined();
-    });
+  it('show ten, and you below them', async () => {
+    const copy = db.raw.prepare(
+      `INSERT INTO characters (id, player_id, legal_name, handle, omnideliver_id, total_deliveries)
+       SELECT ?, player_id, 'Someone', ?, ?, ? FROM characters WHERE id = ?`
+    );
+    for (let i = 1; i <= 12; i++) copy.run(`c${i}`, `courier${i}`, `OD-${i}`, 100 + i, ghost.id);
+    deliver(ghost, 1);
+    const entries = await deliveries();
+    expect(entries).toHaveLength(11);
+    expect(entries.at(-1)).toMatchObject({ rank: 13, handle: 'ghost', isMe: true });
+    expect(JSON.stringify(entries)).not.toContain('Someone');
   });
 });

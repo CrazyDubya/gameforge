@@ -18,7 +18,8 @@ import type {
   MissionStatus,
   ReputationTier,
 } from './types';
-import { tierForXp } from '../game/progression';
+import type { Guard } from './money';
+import { TIER_XP, tierForXp } from '../game/progression';
 import { getReputationTier, MAX_REPUTATION, MIN_REPUTATION, tierSql } from '../game/factions';
 
 // =============================================================================
@@ -274,6 +275,20 @@ export async function updateCharacterRating(
     .run();
 }
 
+/** Add XP and raise the tier it reaches. A tier is never lost. Fits in a batch. */
+export function xpStatement(db: D1Database, characterId: string, xp: number, guard?: Guard): D1PreparedStatement {
+  const tier = TIER_XP.map((start) => `(lifetime_xp + gain.xp >= ${start})`).join(' + ');
+  return db
+    .prepare(
+      `UPDATE characters
+       SET current_xp = current_xp + gain.xp, lifetime_xp = lifetime_xp + gain.xp,
+           current_tier = MAX(current_tier, ${tier}), updated_at = datetime('now')
+       FROM (SELECT ? AS xp) gain
+       WHERE characters.id = ? AND ${guard?.sql ?? '1'}`
+    )
+    .bind(xp, characterId, ...(guard?.params ?? []));
+}
+
 /**
  * Update character XP and check for tier up.
  */
@@ -292,17 +307,7 @@ export async function addCharacterXP(
 
   const tierUp = newTier > character.current_tier;
 
-  await db
-    .prepare(
-      `UPDATE characters
-       SET current_xp = current_xp + ?,
-           lifetime_xp = lifetime_xp + ?,
-           current_tier = MAX(current_tier, ?),
-           updated_at = datetime('now')
-       WHERE id = ?`
-    )
-    .bind(xpAmount, xpAmount, newTier, characterId)
-    .run();
+  await xpStatement(db, characterId, xpAmount).run();
 
   return { newXP, tierUp, newTier };
 }

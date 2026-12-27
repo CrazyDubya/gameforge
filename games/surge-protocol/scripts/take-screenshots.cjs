@@ -202,6 +202,12 @@ async function desktop(browser) {
 /** One fight: started on the desktop, picked up on the phone, finished on the desktop. */
 async function combat(browser) {
   const page = await login(browser, DESKTOP);
+  await page.goto(`${UI}/achievements`);
+  await page.getByRole('button', { name: 'Claim First Drop' }).click();
+  await page.getByText('First Drop: +10 XP').waitFor();
+  await shot(page, 'app-achievements', '✓ Claimed');
+  await page.getByRole('link', { name: 'Rankings', exact: true }).click();
+  await shot(page, 'app-achievements-rankings', 'ghost (you)');
   await page.goto(`${UI}/combat`);
   await shot(page, 'app-combat', 'Stripes on Chrome Row');
   await page.getByRole('button', { name: 'Fight', exact: true }).first().click();
@@ -253,6 +259,8 @@ async function mobile(browser) {
   await shot(page, 'mobile-combat', 'Stripes on Chrome Row');
   await page.goto(`${UI}/market`);
   await shot(page, 'mobile-market', 'Courier Helmet');
+  await page.goto(`${UI}/achievements`);
+  await shot(page, 'mobile-achievements', 'First Drop');
   await page.context().close();
 }
 
