@@ -16,6 +16,7 @@ import {
   ALWAYS_OPEN, DRONES, ERRANDS, findModel, flyErrand, MIN_FLYING, repairPrice, riskOf, salePrice, slotsFor,
   type DroneModel, type Errand,
 } from '../../game/drones';
+import { WEATHER, weatherNow } from '../../game/weather';
 import { isFighting } from '../combat/fights';
 import { DealError, getCredits, yen, type Note } from '../contracts/contracts';
 
@@ -99,12 +100,14 @@ export async function describeDrones(db: D1Database, characterId: string, me: Pi
       .bind(characterId, today()).all<{ errand: string }>(),
     isWorking(db, characterId),
   ]);
+  const weather = weatherNow();
   const flownToday = new Set(flown.results.map((r) => r.errand));
 
   return {
     credits: me.credits,
     slots: me.slots,
     onTheJob: working,
+    weather: { name: WEATHER[weather].name, risk: WEATHER[weather].droneRisk },
     drones: owned.results.flatMap((d) => {
       const spec = findModel(d.model);
       if (!spec) return [];
@@ -131,7 +134,7 @@ export async function describeDrones(db: D1Database, characterId: string, me: Pi
       credits: errand.credits,
       xp: errand.xp,
       standing: Object.entries(errand.standing).map(([faction, change]) => ({ faction, change })),
-      risk: riskOf(errand, me.hacking),
+      risk: riskOf(errand, me.hacking, WEATHER[weather].droneRisk),
       gone: code !== ALWAYS_OPEN && flownToday.has(code),
     })),
     models: Object.entries(DRONES as Record<string, DroneModel>).map(([code, m]) => ({
@@ -270,7 +273,7 @@ export async function send(db: D1Database, characterId: string, me: Pilot, id: s
   if (drone.following) await requireFree(db, characterId);
 
   const now = Date.now();
-  const { credits, damage } = flyErrand(errand, me.hacking);
+  const { credits, damage } = flyErrand(errand, me.hacking, WEATHER[weatherNow()].droneRisk);
   const errandId = nanoid();
   // The indexes allow one errand per drone, and each errand once a day
   const [sent] = await db.batch([

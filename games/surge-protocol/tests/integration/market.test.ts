@@ -302,17 +302,14 @@ describe('the ledger', () => {
   });
 });
 
-describe('unfinished sections', () => {
-  it('are off unless the environment turns them on', async () => {
-    env.UNFINISHED_API = undefined;
+describe('sections that are gone', () => {
+  it('answer 404', async () => {
     for (const [method, path] of [
-      ['POST', '/analytics/events'],
-      ['GET', '/dialogue/trees'], ['GET', '/npcs'], ['GET', '/quests'], ['POST', '/procedural/loot/x/roll'],
-      ['GET', '/settings/player'],
-      ['POST', '/worldstate/weather'], ['GET', '/blackmarket/contacts'],
+      ['POST', '/analytics/events'], ['GET', '/dialogue/trees'], ['GET', '/npcs'], ['GET', '/quests'],
+      ['POST', '/procedural/loot/x/roll'], ['PUT', '/settings/config/x'], ['POST', '/worldstate/weather'],
+      ['GET', '/blackmarket/contacts'],
     ] as const) {
-      expect((await client()(method, path, method === 'POST' ? {} : undefined)).status, path).toBe(404);
+      expect((await ghost.call(method, path, method === 'GET' ? undefined : {})).status, path).toBe(404);
     }
-    expect((await ghost.call('GET', '/economy/market')).status).toBe(200);
   });
 });

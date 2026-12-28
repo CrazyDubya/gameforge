@@ -80,6 +80,8 @@ export function MissionDetail({
         <p class={styles.description}>{mission.description}</p>
         {mission.employer && <p class={styles.description}>For {mission.employer.name}.</p>}
         {mission.lockedReason && <p class={styles.description}>{mission.lockedReason}</p>}
+        {mission.daily && <p class={styles.description}>This job is only there today, and you can take it once.</p>}
+        {mission.extra && <p class={styles.description}>Plus a {mission.extra} if nothing breaks.</p>}
         {isAvailable && mission.contractNote && <p class={styles.description}>{mission.contractNote.text}</p>}
       </div>
 

@@ -52,7 +52,7 @@ const credits = () =>
 
 beforeEach(async () => {
   db = new SqliteD1();
-  env = { ...createMockEnv(), DB: db, UNFINISHED_API: undefined };
+  env = { ...createMockEnv(), DB: db };
   ghost = await newPlayer('ghost');
 });
 
@@ -68,7 +68,7 @@ describe('the list', () => {
 
   it('starts empty for a new courier', async () => {
     const { data } = await ghost.call('GET', '/achievements');
-    expect(data.achievements).toHaveLength(38);
+    expect(data.achievements).toHaveLength(42);
     expect(data.achievements.filter((a: any) => a.ready || a.claimedAt)).toEqual([]);
     expect(data).toMatchObject({ points: { earned: 0 }, title: null });
   });

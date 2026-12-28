@@ -31,10 +31,9 @@ import { socialRoutes } from './api/social';
 import { messagingRoutes } from './api/messaging';
 import { statusRoutes } from './api/status';
 import { settingsRoutes } from './api/settings';
-import { worldstateRoutes } from './api/worldstate';
-import { proceduralRoutes } from './api/procedural';
 import { analyticsRoutes } from './api/analytics';
 import { enumRoutes } from './api/enums';
+import { describeWeather, weatherNow } from './game/weather';
 import { dynamicRateLimit } from './middleware/rateLimit';
 import { loggingMiddleware, Logger, RequestTimer } from './utils/logger';
 
@@ -51,8 +50,6 @@ type Bindings = {
 
   // Secrets
   JWT_SECRET: string;
-  /** 'on' opens the unfinished sections. Only for tests. */
-  UNFINISHED_API?: string;
   CF_MASTER_TOKEN: string;
   CF_ACCOUNT_ID: string;
 
@@ -89,21 +86,12 @@ app.get('/health', (c) => {
 app.route('/internal/tokens', tokenRoutes);
 app.route('/internal/admin', adminRoutes);
 
-// Sections nobody has finished: no page uses them, most take any character's id
-// without a login, and some change the world for everyone. They stay off until
-// they are reviewed; remove a section from this list to open it.
-const UNFINISHED = [
-  'analytics', 'procedural', 'settings', 'worldstate',
-];
-for (const section of UNFINISHED) {
-  app.use(`/api/${section}/*`, async (c, next) => (c.env.UNFINISHED_API === 'on' ? next() : c.notFound()));
-}
-
 // API routes
 app.route('/api/auth', authRoutes);
 app.route('/api/characters', characterRoutes);
 app.route('/api/missions', missionRoutes);
 app.route('/api/factions', factionRoutes);
+app.get('/api/world/weather', (c) => c.json({ success: true, data: describeWeather(weatherNow()) }));
 app.route('/api/world', worldRoutes);
 app.route('/api/items', itemRoutes);
 app.route('/api/augmentations', augmentationRoutes);
@@ -137,16 +125,10 @@ app.route('/api/messaging', messagingRoutes);
 // Status effects, conditions, addictions, and humanity routes
 app.route('/api/status', statusRoutes);
 
-// Player settings, game config, difficulty, and localization routes
+// How the game looks to a player, and their account
 app.route('/api/settings', settingsRoutes);
 
-// World state routes (weather, time)
-app.route('/api/worldstate', worldstateRoutes);
-
-// Procedural generation routes (templates, loot tables)
-app.route('/api/procedural', proceduralRoutes);
-
-// Analytics routes (events, sessions)
+// What a courier did: deliveries and money per day
 app.route('/api/analytics', analyticsRoutes);
 
 // Enum reference data routes
@@ -172,9 +154,9 @@ app.get('/ws/world', async (c) => {
 });
 
 // The game clock. Read only: its other endpoints change the world for everyone.
-app.on('GET', ['/api/world/time', '/api/world/weather'], async (c) => {
+app.get('/api/world/time', async (c) => {
   const id = c.env.WORLD_CLOCK.idFromName('global');
-  return c.env.WORLD_CLOCK.get(id).fetch(`https://world${c.req.path.replace('/api/world', '')}`);
+  return c.env.WORLD_CLOCK.get(id).fetch('https://world/time');
 });
 
 // 404 handler

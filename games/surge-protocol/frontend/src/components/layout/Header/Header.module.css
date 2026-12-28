@@ -72,6 +72,21 @@
   gap: var(--space-4);
 }
 
+/* The text variant: the emoji ignores the theme's colors */
+.settings {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  font-size: var(--text-xl);
+  font-variant-emoji: text;
+  color: var(--text-secondary);
+}
+
+.settings:hover {
+  color: var(--accent-algorithm);
+}
+
 /* Mobile */
 @media (max-width: 640px) {
   /* The icon is enough here; the name would run under the clock */
@@ -85,5 +100,9 @@
 
   .logoIcon {
     font-size: var(--text-xl);
+  }
+
+  .right {
+    gap: var(--space-1);
   }
 }

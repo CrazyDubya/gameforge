@@ -76,7 +76,7 @@ const dueIn = (days: number) => run(`UPDATE courier_loans SET taken_on = '${day(
 
 beforeEach(async () => {
   db = new SqliteD1();
-  env = { ...createMockEnv(), DB: db, UNFINISHED_API: undefined };
+  env = { ...createMockEnv(), DB: db };
   ghost = await newPlayer('ghost');
 });
 afterEach(() => vi.restoreAllMocks());

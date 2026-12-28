@@ -1,9 +1,12 @@
 /**
  * Surge Protocol - WorldClock Durable Object
  *
- * Manages global game time, weather, and scheduled events.
+ * Manages global game time and scheduled events, and tells players about the
+ * weather, which follows from the time (see game/weather.ts).
  * Single instance for the entire game world.
  */
+
+import { WEATHER, weatherNow } from '../game/weather';
 
 // =============================================================================
 // TYPES
@@ -11,25 +14,6 @@
 
 /** Time of day periods */
 export type TimeOfDay = 'DAWN' | 'MORNING' | 'AFTERNOON' | 'EVENING' | 'NIGHT' | 'MIDNIGHT';
-
-/** Weather conditions */
-export type WeatherType =
-  | 'CLEAR'
-  | 'OVERCAST'
-  | 'RAIN'
-  | 'HEAVY_RAIN'
-  | 'STORM'
-  | 'ACID_RAIN'
-  | 'SMOG'
-  | 'FOG';
-
-/** Weather effects on gameplay */
-export interface WeatherEffects {
-  visibility: number;      // 0-100, affects ranged combat
-  handling: number;        // -3 to +1, affects vehicle checks
-  payModifier: number;     // -0.2 to +0.5, affects delivery pay
-  mood: string;            // Narrative flavor
-}
 
 /** Scheduled event */
 export interface ScheduledEvent {
@@ -50,10 +34,6 @@ export interface WorldClockState {
   realStartTime: number;
   /** Game time in minutes since midnight of day 1 */
   gameTimeMinutes: number;
-  /** Current weather */
-  weather: WeatherType;
-  /** When weather last changed (game time) */
-  weatherChangedAt: number;
   /** Scheduled events */
   events: ScheduledEvent[];
   /** Time acceleration factor (real seconds per game minute) */
@@ -65,7 +45,6 @@ export interface WorldClockState {
 /** WebSocket message types */
 export type WorldWSMessageType =
   | 'TIME_UPDATE'
-  | 'WEATHER_CHANGE'
   | 'EVENT_TRIGGERED'
   | 'CLOCK_PAUSED'
   | 'CLOCK_RESUMED'
@@ -85,57 +64,8 @@ export interface WorldServerMessage {
 /** Default time scale: 1 real second = 1 game minute */
 const DEFAULT_TIME_SCALE = 1;
 
-/** Weather effect definitions */
-const WEATHER_EFFECTS: Record<WeatherType, WeatherEffects> = {
-  CLEAR: {
-    visibility: 100,
-    handling: 0,
-    payModifier: 0,
-    mood: 'The neon cuts clean through the night air.',
-  },
-  OVERCAST: {
-    visibility: 80,
-    handling: 0,
-    payModifier: 0,
-    mood: 'Grey clouds swallow the corporate spires.',
-  },
-  RAIN: {
-    visibility: 60,
-    handling: -1,
-    payModifier: 0.1,
-    mood: 'Rain streaks down your visor. The streets shine like oil.',
-  },
-  HEAVY_RAIN: {
-    visibility: 40,
-    handling: -2,
-    payModifier: 0.2,
-    mood: 'The downpour hammers the city. Smart couriers stay in. You\'re not smart.',
-  },
-  STORM: {
-    visibility: 30,
-    handling: -3,
-    payModifier: 0.3,
-    mood: 'Lightning tears the sky. Thunder drowns out the Algorithm\'s whisper.',
-  },
-  ACID_RAIN: {
-    visibility: 50,
-    handling: -2,
-    payModifier: 0.4,
-    mood: 'The rain burns. Cheap chrome pits and scars. Premium delivery rates.',
-  },
-  SMOG: {
-    visibility: 30,
-    handling: -1,
-    payModifier: 0.15,
-    mood: 'The air tastes like copper and regret. Visibility: optional.',
-  },
-  FOG: {
-    visibility: 20,
-    handling: -1,
-    payModifier: 0.2,
-    mood: 'The fog rolls in from the bay. Shapes emerge and vanish.',
-  },
-};
+/** How often players hear the time */
+const TICK_MS = 10_000;
 
 /** Time of day definitions (game minutes from midnight) */
 const TIME_PERIODS: Array<{ start: number; end: number; period: TimeOfDay }> = [
@@ -153,15 +83,11 @@ const TIME_PERIODS: Array<{ start: number; end: number; period: TimeOfDay }> = [
 
 export class WorldClock {
   private state: DurableObjectState;
-  private sessions: Set<WebSocket>;
   private clockState: WorldClockState | null;
-  private tickInterval: number | null;
 
   constructor(state: DurableObjectState, _env: unknown) {
     this.state = state;
-    this.sessions = new Set();
     this.clockState = null;
-    this.tickInterval = null;
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -181,10 +107,6 @@ export class WorldClock {
     switch (url.pathname) {
       case '/time':
         return this.handleGetTime();
-      case '/weather':
-        return this.handleGetWeather();
-      case '/set-weather':
-        return this.handleSetWeather(request);
       case '/schedule':
         return this.handleScheduleEvent(request);
       case '/pause':
@@ -224,58 +146,6 @@ export class WorldClock {
         formatted: this.formatTime(currentTime),
         paused: this.clockState.paused,
       }),
-      { headers: { 'Content-Type': 'application/json' } }
-    );
-  }
-
-  private handleGetWeather(): Response {
-    if (!this.clockState) {
-      return new Response(
-        JSON.stringify({ error: 'Clock not initialized' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-
-    const effects = WEATHER_EFFECTS[this.clockState.weather];
-
-    return new Response(
-      JSON.stringify({
-        weather: this.clockState.weather,
-        effects,
-        changedAt: this.clockState.weatherChangedAt,
-      }),
-      { headers: { 'Content-Type': 'application/json' } }
-    );
-  }
-
-  private async handleSetWeather(request: Request): Promise<Response> {
-    if (!this.clockState) {
-      return new Response(
-        JSON.stringify({ error: 'Clock not initialized' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-
-    const body = await request.json() as { weather: WeatherType };
-    const previousWeather = this.clockState.weather;
-
-    this.clockState.weather = body.weather;
-    this.clockState.weatherChangedAt = this.getCurrentGameTime();
-
-    await this.saveState();
-
-    this.broadcast({
-      type: 'WEATHER_CHANGE',
-      timestamp: Date.now(),
-      payload: {
-        previous: previousWeather,
-        current: body.weather,
-        effects: WEATHER_EFFECTS[body.weather],
-      },
-    });
-
-    return new Response(
-      JSON.stringify({ success: true }),
       { headers: { 'Content-Type': 'application/json' } }
     );
   }
@@ -392,12 +262,11 @@ export class WorldClock {
   // WebSocket Handling
   // ---------------------------------------------------------------------------
 
-  private handleWebSocket(): Response {
+  private async handleWebSocket(): Promise<Response> {
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
 
     this.state.acceptWebSocket(server);
-    this.sessions.add(server);
 
     // Send current state
     if (this.clockState) {
@@ -408,8 +277,7 @@ export class WorldClock {
       }));
     }
 
-    // Start tick interval if not running
-    this.startTicking();
+    await this.startTicking();
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -427,46 +295,25 @@ export class WorldClock {
     }
   }
 
-  async webSocketClose(ws: WebSocket): Promise<void> {
-    this.sessions.delete(ws);
-  }
-
-  async webSocketError(ws: WebSocket): Promise<void> {
-    this.sessions.delete(ws);
-  }
-
   // ---------------------------------------------------------------------------
   // Time Logic
   // ---------------------------------------------------------------------------
 
-  private startTicking(): void {
-    if (this.tickInterval !== null) return;
-
-    // Tick every 10 real seconds
-    this.state.storage.setAlarm(Date.now() + 10000);
+  // The object sleeps between ticks: sockets and the alarm outlive what is in
+  // memory, so ask the runtime for them.
+  private async startTicking(): Promise<void> {
+    if ((await this.state.storage.getAlarm()) === null) await this.state.storage.setAlarm(Date.now() + TICK_MS);
   }
 
   async alarm(): Promise<void> {
-    if (!this.clockState || this.clockState.paused) {
-      // Reschedule even if paused to keep checking
-      this.state.storage.setAlarm(Date.now() + 10000);
-      return;
+    if (this.state.getWebSockets().length === 0) return; // the next player starts it again
+    if (!this.clockState) await this.loadState();
+
+    if (!this.clockState?.paused) {
+      await this.checkEvents();
+      this.broadcast({ type: 'TIME_UPDATE', timestamp: Date.now(), payload: this.getTimePayload() });
     }
-
-    // Check for triggered events
-    await this.checkEvents();
-
-    // Broadcast time update to all connected clients
-    if (this.sessions.size > 0) {
-      this.broadcast({
-        type: 'TIME_UPDATE',
-        timestamp: Date.now(),
-        payload: this.getTimePayload(),
-      });
-    }
-
-    // Schedule next alarm
-    this.state.storage.setAlarm(Date.now() + 10000);
+    await this.state.storage.setAlarm(Date.now() + TICK_MS);
   }
 
   private getCurrentGameTime(): number {
@@ -513,6 +360,7 @@ export class WorldClock {
   private getTimePayload(): object {
     const currentTime = this.getCurrentGameTime();
     const { hours, minutes, day } = this.parseGameTime(currentTime);
+    const weather = weatherNow();
 
     return {
       gameTimeMinutes: currentTime,
@@ -521,8 +369,8 @@ export class WorldClock {
       minutes,
       timeOfDay: this.getTimeOfDay(currentTime),
       formatted: this.formatTime(currentTime),
-      weather: this.clockState?.weather,
-      weatherEffects: this.clockState ? WEATHER_EFFECTS[this.clockState.weather] : null,
+      weather,
+      weatherName: WEATHER[weather].name,
       paused: this.clockState?.paused ?? false,
     };
   }
@@ -581,11 +429,11 @@ export class WorldClock {
 
   private broadcast(message: WorldServerMessage): void {
     const json = JSON.stringify(message);
-    for (const ws of this.sessions) {
+    for (const ws of this.state.getWebSockets()) {
       try {
         ws.send(json);
       } catch {
-        this.sessions.delete(ws);
+        // It is closing
       }
     }
   }
@@ -604,8 +452,6 @@ export class WorldClock {
       this.clockState = {
         realStartTime: Date.now(),
         gameTimeMinutes: 360, // Start at 06:00 (dawn)
-        weather: 'CLEAR',
-        weatherChangedAt: 0,
         events: [],
         timeScale: DEFAULT_TIME_SCALE,
         paused: false,
@@ -619,4 +465,4 @@ export class WorldClock {
 // EXPORTS
 // =============================================================================
 
-export { WEATHER_EFFECTS, TIME_PERIODS };
+export { TIME_PERIODS };

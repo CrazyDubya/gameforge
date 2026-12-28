@@ -8,6 +8,7 @@
 import { getSkillCheckData } from '../../db';
 import { getWingman } from '../drones/wingman';
 import { skillCheckOdds } from '../../game/mechanics/skillCheck';
+import { isWeather, WEATHER, type WeatherCode } from '../../game/weather';
 
 export interface Checkpoint {
   id: string;
@@ -81,13 +82,26 @@ export async function completeCheckpoint(
   return true;
 }
 
+/** The weather a run started in. It stays the same until the run ends. */
+export async function getRunWeather(db: D1Database, instanceId: string): Promise<WeatherCode> {
+  const row = await db
+    .prepare("SELECT json_extract(current_state, '$.weather') AS code FROM character_missions WHERE id = ?")
+    .bind(instanceId)
+    .first<{ code: string | null }>();
+  return isWeather(row?.code) ? row.code : 'CLEAR';
+}
+
+/** Difficulty of a step's skill check in this weather. */
+export const checkDifficulty = (data: Record<string, unknown>, weather: WeatherCode): number =>
+  Number(data.difficulty) + (WEATHER[weather].checks[String(data.skill)] ?? 0);
+
 /** Checkpoints for the client, with the odds of each unfinished skill check. */
 export async function describeCheckpoints(
   db: D1Database,
   instanceId: string,
   characterId: string
 ) {
-  const wingman = await getWingman(db, characterId);
+  const [wingman, weather] = await Promise.all([getWingman(db, characterId), getRunWeather(db, instanceId)]);
   return Promise.all(
     (await getCheckpoints(db, instanceId)).map(async (cp) => {
       const data = parseCheckpointData(cp);
@@ -96,7 +110,7 @@ export async function describeCheckpoints(
       if (cp.checkpoint_type === 'SKILL_CHECK' && !cp.is_completed) {
         const check = await getSkillCheckData(db, characterId, String(data.skill));
         if (check) {
-          successChance = skillCheckOdds(check.totalBonus + (wingman?.model.skills?.[check.skillCode] ?? 0), Number(data.difficulty));
+          successChance = skillCheckOdds(check.totalBonus + (wingman?.model.skills?.[check.skillCode] ?? 0), checkDifficulty(data, weather));
         }
       }
       return { ...cp, checkpoint_data: data, success_chance: successChance };

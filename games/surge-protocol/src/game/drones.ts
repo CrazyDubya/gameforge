@@ -60,7 +60,7 @@ export interface Errand {
   xp: number;
   /** Faction id to change */
   standing: Record<string, number>;
-  /** Chance of trouble in percent, before the courier's Hacking */
+  /** Chance of trouble in percent, before the courier's Hacking and the weather */
   risk: number;
 }
 
@@ -107,11 +107,12 @@ export const ERRANDS: Record<string, Errand> = {
 
 const MIN_RISK = 5;
 const RISK_PER_HACKING = 3;
-export const riskOf = (errand: Errand, hacking: number) => Math.max(MIN_RISK, errand.risk - RISK_PER_HACKING * hacking);
+export const riskOf = (errand: Errand, hacking: number, weather = 0) =>
+  Math.max(MIN_RISK, errand.risk + weather - RISK_PER_HACKING * hacking);
 
 /** What an errand will bring, decided when the drone leaves. Trouble halves the pay. */
-export function flyErrand(errand: Errand, hacking: number, random = Math.random) {
-  const trouble = random() * 100 < riskOf(errand, hacking);
+export function flyErrand(errand: Errand, hacking: number, weather = 0, random = Math.random) {
+  const trouble = random() * 100 < riskOf(errand, hacking, weather);
   return trouble
     ? { credits: Math.floor(errand.credits / 2), damage: 25 + Math.floor(random() * 21) }
     : { credits: errand.credits, damage: 3 };

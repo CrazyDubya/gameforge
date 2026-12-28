@@ -12,6 +12,7 @@ import type { MissionActionRequest } from '@/api';
 import {
   availableMissions,
   activeMission,
+  boardWeather,
   lastStepResult,
   lastPayout,
   setAvailableMissions,
@@ -74,7 +75,9 @@ export function useMissionData() {
     setLoadingMissions(true);
     setMissionError(null);
     try {
-      setAvailableMissions((await missionService.getAvailable()).missions);
+      const { missions, weather } = await missionService.getAvailable();
+      setAvailableMissions(missions);
+      boardWeather.value = weather;
     } catch (err) {
       setMissionError(err instanceof Error ? err.message : 'Failed to load missions');
     } finally {
@@ -104,7 +107,7 @@ export function useMissionData() {
         // The server's view of the mission differs from ours: reload it
         if (
           err instanceof ApiError &&
-          ['TIME_EXPIRED', 'MISSION_NOT_ACTIVE', 'MISSION_ACTIVE'].includes(err.code)
+          ['TIME_EXPIRED', 'MISSION_NOT_ACTIVE', 'MISSION_ACTIVE', 'JOB_GONE', 'JOB_TAKEN'].includes(err.code)
         ) {
           await loadAll();
           if (characterId) await refreshCharacter(characterId);
@@ -186,6 +189,14 @@ export function useMissionData() {
       loadAll();
     }
   }, [characterId, loadAll]);
+
+  // Pay and odds change with the weather: load again when it turns
+  const until = boardWeather.value?.until;
+  useEffect(() => {
+    if (!until) return;
+    const timer = setTimeout(loadAvailable, Math.max(0, Date.parse(until) - Date.now()) + 1000);
+    return () => clearTimeout(timer);
+  }, [until, loadAvailable]);
 
   return {
     isLoading: isLoadingMissions.value || isLoadingActive.value,

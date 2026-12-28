@@ -36,6 +36,7 @@ const Market = lazy(() => import('@pages/Market').then((m) => ({ default: m.Mark
 const Combat = lazy(() => import('@pages/Combat').then((m) => ({ default: m.Combat })));
 const War = lazy(() => import('@pages/War').then((m) => ({ default: m.War })));
 const CharacterCreate = lazy(() => import('@pages/CharacterCreate').then((m) => ({ default: m.CharacterCreate })));
+const Settings = lazy(() => import('@pages/Settings').then((m) => ({ default: m.Settings })));
 const NotFound = lazy(() => import('@pages/NotFound').then((m) => ({ default: m.NotFound })));
 
 /**
@@ -116,6 +117,19 @@ export function App() {
           </Route>
           <Route path="/war">
             {() => <ProtectedPage component={War} />}
+          </Route>
+
+          {/* Settings - the account, so no character needed */}
+          <Route path="/settings">
+            {() => (
+              <Layout>
+                <ProtectedRoute requireCharacter={false}>
+                  <Suspense fallback={<PageLoader />}>
+                    <Settings />
+                  </Suspense>
+                </ProtectedRoute>
+              </Layout>
+            )}
           </Route>
 
           {/* Character creation - requires auth but not character */}

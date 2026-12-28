@@ -9,6 +9,7 @@ import { useMarket, useNow } from '@/hooks';
 import type { Ledger, Market as MarketData, OwnedItem, Shop, ShopItem, StockItem } from '@/api/economyService';
 import { formatAgo, formatDuration } from '@/utils/time';
 import { Loans } from './Loans';
+import { ENTRY_LABELS } from '@/utils/ledger';
 import styles from './Market.module.css';
 
 const TABS = [
@@ -334,20 +335,6 @@ function SellRow({ item, shops, busy, onSell }: { item: OwnedItem; shops: Shop[]
 // =============================================================================
 // LEDGER
 // =============================================================================
-
-const ENTRY_LABELS: Record<string, string> = {
-  DELIVERY_PAYMENT: 'Delivery',
-  MISSION_REWARD: 'Reward',
-  PURCHASE: 'Bought',
-  SALE: 'Sold',
-  MEDICAL: 'Medical',
-  BLACK_MARKET: 'Black market',
-  DEBT_PAYMENT: 'Debt',
-  LOAN: 'Loan',
-  REPAIR: 'Repairs',
-  DRONE: 'Drone errand',
-  CONTRACT: 'Contract',
-};
 
 function LedgerView({ ledger, busy, onOlder }: { ledger: Ledger; busy: boolean; onOlder: () => void }) {
   const now = useNow(30_000);

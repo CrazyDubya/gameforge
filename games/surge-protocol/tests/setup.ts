@@ -21,3 +21,9 @@ vi.mock('cloudflare:workers', () => {
     DurableObject,
   };
 });
+
+// Clear skies unless a test asks for something else: weather changes pay and odds
+vi.mock('../src/game/weather', async (original) => ({
+  ...(await original<typeof import('../src/game/weather')>()),
+  weatherNow: vi.fn(() => 'CLEAR'),
+}));

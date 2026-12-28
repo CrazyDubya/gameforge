@@ -7,12 +7,20 @@
  * names one in counter_type.
  */
 
+import { FOUL_WEATHER } from './weather';
+
+const delivered = (extra: string) =>
+  `(SELECT COUNT(*) FROM character_missions r WHERE r.character_id = c.id AND r.status = 'COMPLETED' AND r.rating_change > 0 AND ${extra})`;
+
 const wins = (extra = '') =>
   `(SELECT COUNT(*) FROM combat_instances f WHERE f.character_id = c.id AND f.outcome = 'VICTORY'${extra})`;
 
 export const STATS: Record<string, string> = {
   DELIVERIES: 'c.total_deliveries',
   PERFECT_DELIVERIES: 'c.perfect_deliveries',
+  // Daily jobs have an id that starts with job-
+  DAILY_JOBS: delivered("r.mission_definition_id LIKE 'job-%'"),
+  FOUL_WEATHER: delivered(`json_extract(r.current_state, '$.weather') IN (${FOUL_WEATHER.map((w) => `'${w}'`).join(', ')})`),
   FIGHTS_WON: wins(),
   UNTOUCHED_WINS: wins(' AND f.damage_taken_by_player = 0'),
   COLLECTOR_BEATEN: wins(" AND f.encounter_id = 'enc-collector'"),

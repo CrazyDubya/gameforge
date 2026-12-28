@@ -50,6 +50,8 @@ export interface Hangar {
   slots: number;
   /** In a mission or fight: the drone that follows cannot change */
   onTheJob: boolean;
+  /** The risk it adds to errands, in percent; already part of theirs */
+  weather: { name: string; risk: number };
   drones: Drone[];
   errands: Errand[];
   models: DroneModel[];

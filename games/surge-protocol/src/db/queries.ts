@@ -364,7 +364,7 @@ export async function getEffectiveAttribute(
 // =============================================================================
 
 /** mission_definitions columns under the names the API uses. */
-const MISSION_COLUMNS = `*,
+export const MISSION_COLUMNS = `*,
               tier_requirement as tier_minimum,
               base_pay as base_credits,
               xp_reward as base_xp`;
@@ -396,7 +396,7 @@ export async function getAvailableMissions(
       `SELECT ${MISSION_COLUMNS}
        FROM mission_definitions
        WHERE tier_requirement <= ?
-       AND is_repeatable = 1
+       AND is_repeatable = 1 AND is_procedural = 0
        ORDER BY base_pay DESC
        LIMIT ?`
     )

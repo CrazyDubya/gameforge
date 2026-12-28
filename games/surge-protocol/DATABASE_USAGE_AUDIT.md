@@ -163,7 +163,8 @@
 | `save_data_chunks` | 🔲 | - | - | Schema only |
 | `checkpoints` | 🔲 | - | - | Schema only |
 | `player_profiles` | 🔲 | - | - | Schema only |
-| `player_settings` | 🔲 | - | - | Schema only |
+| `player_settings` | 🔲 | - | - | Unused; see `account_settings` |
+| `account_settings` | ✅🧪 | `api/settings/index.ts` | world.test.ts | Look of the game, and since when older logins are void |
 | `friendships` | 🔲 | - | - | Schema only |
 | `crews` | 🔲 | - | - | Schema only |
 | `crew_memberships` | 🔲 | - | - | Schema only |
@@ -179,7 +180,7 @@
 
 | Table | Status | File:Line | Test | Notes |
 |-------|--------|-----------|------|-------|
-| `analytics_events` | 🔲 | - | - | Schema only |
+| `analytics_events` | 🔲 | - | - | Unused; records come from missions and transactions |
 | `play_sessions` | 🔲 | - | - | Schema only |
 | `game_config` | 🔲 | - | - | Schema only |
 | `difficulty_definitions` | 🔲 | - | - | Schema only |
@@ -220,9 +221,9 @@
 8. **Black Market** - Tables exist but no API endpoints
 9. **Addiction System** - character_addictions unused
 10. **Achievement System** - No tracking implemented
-11. **Weather/Time** - No dynamic world state
+11. **Weather tables** - Unused; weather follows from the clock in `src/game/weather.ts`
 12. **Localization** - No i18n implementation
-13. **Analytics** - No event tracking
+13. **Analytics** - No event tracking; `api/analytics` reads missions and transactions
 
 ### Partial Implementations
 1. **Augment Sets** - Individual augments work, set bonuses don't

@@ -12,6 +12,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
+import { DELIVERED } from '../analytics';
 import { seedAll } from '../../db/seed';
 import { GameCache } from '../../cache';
 import { adminMiddleware, requireNonProduction } from '../../middleware/admin';
@@ -234,48 +235,50 @@ adminRoutes.get('/diagnostics', async (c) => {
 
 /**
  * GET /admin/stats
- * Get game statistics.
+ * How the game is doing: totals, and the last days (?days=7, up to 90) of
+ * deliveries, money in and out by reason, and how each mission goes.
  */
-adminRoutes.get('/stats', async (c) => {
-  try {
-    const [
-      characterCount,
-      activeCharacters,
-      missionsCompleted,
-      activeWars,
-    ] = await Promise.all([
-      c.env.DB.prepare('SELECT COUNT(*) as count FROM characters').first<{ count: number }>(),
-      c.env.DB.prepare('SELECT COUNT(*) as count FROM characters WHERE is_active = 1').first<{ count: number }>(),
-      c.env.DB.prepare("SELECT COUNT(*) as count FROM character_missions WHERE status = 'COMPLETED'").first<{ count: number }>(),
-      c.env.DB.prepare("SELECT COUNT(*) as count FROM faction_wars WHERE status = 'ACTIVE'").first<{ count: number }>(),
-    ]);
+adminRoutes.get('/stats', zValidator('query', z.object({ days: z.coerce.number().int().min(1).max(90).default(7) })), async (c) => {
+  const { days } = c.req.valid('query');
+  const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  const recent = async <T>(sql: string) => (await c.env.DB.prepare(sql).bind(since).all<T>()).results;
+  const runs = `FROM character_missions m JOIN mission_definitions d ON d.id = m.mission_definition_id WHERE m.completed_at >= ?`;
 
-    return c.json({
-      success: true,
-      data: {
-        characters: {
-          total: characterCount?.count ?? 0,
-          active: activeCharacters?.count ?? 0,
-        },
-        missions: {
-          completed: missionsCompleted?.count ?? 0,
-        },
-        wars: {
-          active: activeWars?.count ?? 0,
-        },
-        timestamp: new Date().toISOString(),
-      },
-    });
-  } catch (error) {
-    console.error('Stats error:', error);
-    return c.json({
-      success: false,
-      errors: [{
-        code: 'STATS_ERROR',
-        message: error instanceof Error ? error.message : 'Failed to get stats',
-      }],
-    }, 500);
-  }
+  const [totals, players, money, outcomes, missions, weather] = await Promise.all([
+    c.env.DB
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM users) AS accounts,
+                (SELECT COUNT(*) FROM characters) AS characters,
+                (SELECT COUNT(*) FROM character_missions WHERE status = 'COMPLETED') AS missionsCompleted,
+                (SELECT COUNT(*) FROM faction_wars WHERE status = 'ACTIVE') AS activeWars,
+                (SELECT COALESCE(SUM(primary_currency_balance), 0) FROM character_finances) AS creditsHeld`
+      )
+      .first<Record<string, number>>(),
+    c.env.DB
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM users WHERE created_at >= ?1) AS newAccounts,
+                (SELECT COUNT(DISTINCT character_id) FROM character_missions WHERE accepted_at >= ?1) AS couriersWorking`
+      )
+      .bind(since)
+      .first<Record<string, number>>(),
+    recent(
+      `SELECT transaction_type AS type, SUM(amount * is_income) AS income, SUM(amount * (1 - is_income)) AS spent, COUNT(*) AS entries
+       FROM financial_transactions WHERE occurred_at >= ? GROUP BY 1 ORDER BY SUM(amount) DESC`
+    ),
+    recent(`SELECT m.status, COUNT(*) AS runs ${runs} GROUP BY 1 ORDER BY 2 DESC`),
+    recent(
+      `SELECT CASE WHEN d.is_procedural = 1 THEN 'Daily jobs, tier ' || d.tier_requirement ELSE d.name END AS name,
+              COUNT(*) AS runs, SUM(${DELIVERED}) AS delivered,
+              CAST(ROUND(AVG(m.final_pay)) AS INTEGER) AS averagePay
+       ${runs} GROUP BY 1 ORDER BY runs DESC, name LIMIT 25`
+    ),
+    recent(
+      `SELECT COALESCE(json_extract(m.current_state, '$.weather'), 'UNKNOWN') AS weather, COUNT(*) AS runs, SUM(${DELIVERED}) AS delivered
+       ${runs} GROUP BY 1 ORDER BY 2 DESC`
+    ),
+  ]);
+
+  return c.json({ success: true, data: { totals, since, players, money, outcomes, missions, weather } });
 });
 
 /**

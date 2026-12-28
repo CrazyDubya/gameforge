@@ -763,7 +763,6 @@ export interface MockEnv {
   WAR_THEATER: MockDurableObjectNamespace;
   WORLD_CLOCK: MockDurableObjectNamespace;
   JWT_SECRET: string;
-  UNFINISHED_API?: string;
   ENVIRONMENT: string;
 }
 
@@ -774,7 +773,6 @@ export function createMockEnv(): MockEnv {
     WAR_THEATER: new MockDurableObjectNamespace(),
     WORLD_CLOCK: new MockDurableObjectNamespace(),
     JWT_SECRET: 'test-jwt-secret-key-for-testing-only',
-    UNFINISHED_API: 'on',
     ENVIRONMENT: 'test',
   };
 }

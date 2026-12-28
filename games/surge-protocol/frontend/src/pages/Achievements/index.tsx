@@ -6,11 +6,13 @@ import { Link, useRoute } from 'wouter-preact';
 import { Badge, Button, Card, Progress, Skeleton } from '@components/ui';
 import { useAchievements, useRankings } from '@/hooks';
 import type { Achievement } from '@/api/achievementService';
+import { CourierRecord } from './Record';
 import styles from './Achievements.module.css';
 
 const TABS = [
   { id: 'list', href: '/achievements', label: 'Achievements' },
   { id: 'rankings', href: '/achievements/rankings', label: 'Rankings' },
+  { id: 'record', href: '/achievements/record', label: 'Your record' },
 ];
 
 export function Achievements() {
@@ -35,7 +37,9 @@ export function Achievements() {
           </Link>
         ))}
       </nav>
-      {tab === 'list' ? <AchievementList /> : <Rankings />}
+      {tab === 'list' && <AchievementList />}
+      {tab === 'rankings' && <Rankings />}
+      {tab === 'record' && <CourierRecord />}
     </div>
   );
 }

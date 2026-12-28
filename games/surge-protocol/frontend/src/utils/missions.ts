@@ -29,6 +29,8 @@ export function toMission(definition: MissionDefinition): Mission {
     standingBonus: definition.standingBonus,
     contractNote: definition.contractNote,
     lockedReason: definition.lockedReason,
+    daily: definition.daily,
+    extra: definition.extra,
     timeLimit: definition.timeLimit ? definition.timeLimit * 60 : undefined,
   };
 }

@@ -18,6 +18,7 @@ export function Header() {
 
         <div class={styles.right}>
           <ThemeSwitcher />
+          <Link href="/settings" class={styles.settings} aria-label="Settings" title="Settings">⚙</Link>
         </div>
       </div>
     </header>
