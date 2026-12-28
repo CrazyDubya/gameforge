@@ -98,7 +98,7 @@
 | Table | Status | File:Line | Test | Notes |
 |-------|--------|-----------|------|-------|
 | `currency_definitions` | 🔲 | - | - | Schema only |
-| `character_finances` | ✅ | `api/economy/index.ts:167,278,301,531,563,576,718` `api/quests/index.ts:662,793` | - | Balance operations |
+| `character_finances` | ✅ | `api/economy/index.ts:167,278,301,531,563,576,718` `api/story/conversation.ts` | - | Balance operations |
 | `financial_transactions` | ✅ | `api/economy/index.ts:309,601,731` | - | Transaction logging |
 | `vendor_inventories` | ⚠️ | `api/economy/index.ts:500,646,774` | - | Read-only |
 | `contract_definitions` | 🔲 | - | - | Schema only |
@@ -138,10 +138,13 @@
 | `character_story_state` | 🔲 | - | - | Schema only |
 | `dialogue_trees` | 🔲 | - | - | Schema only |
 | `dialogue_nodes` | 🔲 | - | - | Schema only |
-| `dialogue_responses` | ⚠️ | `api/mission/index.ts:1643` | - | Read-only for dialogue |
-| `quest_definitions` | ⚠️🧪 | `api/quests/index.ts:434,1006` | quest.test.ts | Read-only |
-| `quest_objectives` | ⚠️ | `api/quests/index.ts:180,330,616` | - | Read-only |
-| `character_quests` | ✅🧪 | `api/quests/index.ts:556,673,849,898,978,1035` | quest.test.ts | Full lifecycle |
+| `dialogue_responses` | 🔲 | - | - | Schema only; stories live in `src/game/story/` |
+| `quest_definitions` | 🔲 | - | - | Schema only; stories live in `src/game/story/` |
+| `quest_objectives` | 🔲 | - | - | Schema only; stories live in `src/game/story/` |
+| `character_quests` | 🔲 | - | - | Schema only; stories live in `src/game/story/` |
+| `character_people` | ✅🧪 | `api/story/conversation.ts` | story.test.ts | Standing and open conversation |
+| `character_flags` | ✅🧪 | `api/story/conversation.ts` | story.test.ts | What was done or heard |
+| `character_stories` | ✅🧪 | `api/story/conversation.ts` | story.test.ts | Story status |
 | `achievement_definitions` | 🔲 | - | - | Schema only |
 | `character_achievements` | 🔲 | - | - | Schema only |
 | `milestone_definitions` | 🔲 | - | - | Schema only |
@@ -193,7 +196,7 @@
 | `players` | ⚠️🧪 | Tests only | auth.test.ts | Referenced in tests, linked to users |
 | `faction_perks` | ⚠️ | `api/faction/index.ts:260` | - | Read-only |
 | `faction_wars` | ⚠️ | `api/faction/index.ts:365` | - | Read-only |
-| `character_faction_standing` | ✅ | `api/quests/index.ts:835` `api/mission/index.ts:1727` | - | Upsert operations |
+| `character_faction_standing` | ✅ | `api/mission/index.ts:1727` | - | Upsert operations |
 | `mission_requirements` | ⚠️ | `api/mission/index.ts:243,370` | - | Read-only |
 | `mission_rewards` | ⚠️ | `api/mission/index.ts:249` | - | Read-only |
 | `mission_checkpoint_definitions` | ⚠️ | `api/mission/index.ts:429` | - | Read-only |
@@ -221,7 +224,7 @@
 1. **Augment Sets** - Individual augments work, set bonuses don't
 2. **Weapon/Armor Definitions** - Use JSON in item_definitions instead
 3. **NPC Instances** - NPCs are stateless (no per-save state)
-4. **Dialogue System** - Basic response reads, no full tree traversal
+4. **Dialogue tables** - Unused; conversations are in `src/game/story/`, their state in `character_people`
 5. **Conditions** - Can add conditions, no tick/decay logic
 
 ---
@@ -234,7 +237,7 @@
 | Character | `character.test.ts` | characters, character_attributes, rating_components, character_inventory |
 | Mission | `mission.test.ts` | mission_definitions, mission_instances, locations |
 | Augmentation | `augmentation.test.ts` | augment_definitions, character_augments, body_locations |
-| Quest | `quest.test.ts` | quest_definitions, character_quests |
+| People and stories | `story.test.ts` | character_people, character_flags, character_stories |
 | Combat | `combat.test.ts` | Unit tests only (dice, formulas) |
 | Rating | `rating.test.ts` | Unit tests only (calculation) |
 
@@ -245,7 +248,6 @@
 ### Priority 1 - Core Functionality Gaps
 - Implement save/load system using `save_games`, `save_data_chunks`
 - Add vehicle management for delivery gameplay
-- Complete dialogue tree traversal
 
 ### Priority 2 - Feature Enhancement
 - Implement augment set bonuses

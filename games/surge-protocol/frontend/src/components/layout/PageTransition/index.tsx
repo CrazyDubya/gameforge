@@ -1,6 +1,5 @@
 import { ComponentChildren } from 'preact';
 import { useLocation } from 'wouter-preact';
-import { useEffect, useState } from 'preact/hooks';
 import styles from './PageTransition.module.css';
 
 type TransitionVariant = 'default' | 'fade' | 'slide' | 'glitch' | 'stagger';
@@ -17,12 +16,6 @@ export function PageTransition({
   stagger = false,
 }: PageTransitionProps) {
   const [location] = useLocation();
-  const [key, setKey] = useState(location);
-
-  // Re-trigger animation on route change
-  useEffect(() => {
-    setKey(location);
-  }, [location]);
 
   const variantClass = {
     default: styles.transition,
@@ -34,7 +27,7 @@ export function PageTransition({
 
   return (
     <div
-      key={key}
+      key={location} // A new page starts the animation again
       class={`${variantClass} ${stagger ? styles.stagger : ''}`}
     >
       {children}

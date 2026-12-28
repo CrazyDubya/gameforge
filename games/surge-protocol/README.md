@@ -242,13 +242,13 @@ wrangler deploy --env staging
 
 ## Unfinished API sections
 
-Nine route groups (contracts, drones, story and others) answer 404 because
+Six route groups (contracts, drones, settings and others) answer 404 because
 most of them do not check who is calling. See "Unfinished sections" in
 [API_ROUTES.md](./API_ROUTES.md) before you turn one on.
 
 ## Database Schema
 
-The whole database (146 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
+The whole database (150 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
 
 - **Character System**: Progression, attributes, rating mechanics
 - **Augmentation**: Cybernetics, humanity tracking
@@ -256,7 +256,7 @@ The whole database (146 tables and its seed data) is in `migrations/0001_initial
 - **Economy**: Currency, contracts, vendors, debts
 - **Missions**: Objectives, complications, rewards
 - **Factions**: Reputation, territory control, wars
-- **Narrative**: Story arcs, dialogue trees, quests
+- **Narrative**: What each courier did with whom (the writing is in `src/game/story/`)
 - **Social**: Crews, leaderboards, analytics
 - **Persistence**: Saves, profiles, game configuration
 

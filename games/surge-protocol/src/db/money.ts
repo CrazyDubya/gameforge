@@ -10,7 +10,7 @@ export interface Guard {
   params: Array<string | number>;
 }
 
-export type TransactionType = 'DELIVERY_PAYMENT' | 'MISSION_REWARD' | 'PURCHASE' | 'SALE' | 'MEDICAL' | 'BLACK_MARKET';
+export type TransactionType = 'DELIVERY_PAYMENT' | 'MISSION_REWARD' | 'PURCHASE' | 'SALE' | 'MEDICAL' | 'DEBT_PAYMENT' | 'BLACK_MARKET';
 
 /** Write a line in the character's ledger. Put it after the balance changed. */
 export function ledgerStatement(

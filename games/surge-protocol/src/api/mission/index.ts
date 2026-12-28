@@ -30,12 +30,12 @@ import {
   addCharacterXP,
   getAllFactions,
   reputationStatement,
-  updateFactionReputation,
+  hasPerk,
 } from '../../db';
 import { getPayBonus, getReputationTier, parseReputationMap } from '../../game/factions';
+import { CHEN_PAY_BONUS } from '../../game/story';
 import { contributeMission } from '../faction/wars';
 import type { CharacterMission, MissionDefinition } from '../../db/types';
-import { updateQuestProgress, startQuestFromTrigger } from '../quests';
 import {
   completeCheckpoint,
   describeCheckpoints,
@@ -187,7 +187,6 @@ const missionActionSchema = z.object({
     'STEALTH',
     'COMBAT',
     'SKILL_CHECK',
-    'DIALOGUE',
     'USE_ITEM',
     'WAIT',
   ]),
@@ -212,6 +211,9 @@ const CARGO_DAMAGE_PER_FAILURE = 10;
 
 /** carrier_rating runs from 0 to 5 (see tier_definitions). */
 const MAX_RATING = 5;
+
+const getChenBonus = async (db: D1Database, characterId: string) =>
+  (await hasPerk(db, characterId, 'CHEN')) ? CHEN_PAY_BONUS : 0;
 
 const DEFAULT_RATING_REWARD = 0.01;
 const DEFAULT_RATING_PENALTY = 0.05;
@@ -418,10 +420,11 @@ missionRoutes.get('/available', async (c) => {
   const activeEvents = await getActiveDistrictEvents(c.env.CACHE, districtId);
   const modifiers = getEffectiveModifiers(activeEvents);
 
-  const [vehicle, factions, standings] = await Promise.all([
+  const [vehicle, factions, standings, chenBonus] = await Promise.all([
     getActiveVehicle(c.env.DB, characterId),
     getAllFactions(c.env.DB),
     getStandings(c.env.DB, characterId),
+    getChenBonus(c.env.DB, characterId),
   ]);
   const factionName = (id: string) => factions.find((f) => f.id === id)?.name ?? id;
 
@@ -430,7 +433,7 @@ missionRoutes.get('/available', async (c) => {
     const rewardMod = modifiers.get('MISSION_REWARD') || 1.0;
     const dangerMod = modifiers.get('ROUTE_DANGER') || 1.0;
     const employer = mission.source_faction_id;
-    const payBonus = employer ? getPayBonus(standings.get(employer) ?? 0) : 0;
+    const payBonus = (employer ? getPayBonus(standings.get(employer) ?? 0) : 0) + chenBonus;
     const missing = Object.entries(parseReputationMap(mission.required_reputation)).find(
       ([factionId, value]) => (standings.get(factionId) ?? 0) < value
     );
@@ -802,15 +805,6 @@ missionRoutes.post('/:id/action', zValidator('json', missionActionSchema), async
     case 'COMBAT':
       result = await processCombatAction(c.env.DB, instanceId, characterId);
       break;
-    case 'DIALOGUE':
-      result = await processDialogueAction(
-        c.env.DB,
-        instanceId,
-        characterId,
-        action.targetId,
-        action.parameters
-      );
-      break;
     case 'USE_ITEM':
       result = await processUseItemAction(c.env.DB, instanceId, characterId, action.parameters);
       break;
@@ -948,9 +942,9 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
 
   const employer = mission.source_faction_id;
   const standing = employer ? (await getStandings(c.env.DB, characterId)).get(employer) ?? 0 : 0;
-  const standingBonus = getPayBonus(standing);
+  const standingBonus = getPayBonus(standing) + (await getChenBonus(c.env.DB, characterId));
 
-  // Apply all multipliers: outcome * time bonus * district events * standing with the employer
+  // Apply all multipliers: outcome * time bonus * district events * standing with the employer and Chen
   const finalCredits = Math.floor(
     mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod * (1 + standingBonus)
   );
@@ -1526,328 +1520,6 @@ async function processCombatAction(
     if (!(err instanceof FightError)) throw err;
     return { success: false, outcome: err.code, details: { message: err.message } };
   }
-}
-
-// =============================================================================
-// DIALOGUE ACTION HANDLER
-// =============================================================================
-
-interface DialogueEffect {
-  type: string;
-  target?: string;
-  value?: number | string;
-}
-
-/**
- * Process a DIALOGUE mission action.
- * Handles NPC conversations with effects on reputation, items, and quests.
- */
-async function processDialogueAction(
-  db: D1Database,
-  instanceId: string,
-  characterId: string,
-  targetNpcId?: string,
-  params?: Record<string, unknown>
-): Promise<{ success: boolean; outcome: string; details: Record<string, unknown> }> {
-  if (!targetNpcId) {
-    return {
-      success: false,
-      outcome: 'NO_NPC_TARGET',
-      details: { error: 'NPC target ID required for dialogue' },
-    };
-  }
-
-  const dialogueTreeId = params?.dialogueTreeId as string | undefined;
-  const choiceId = params?.choiceId as string | undefined;
-  const nodeId = params?.nodeId as string | undefined;
-
-  // Get NPC info
-  const npc = await db
-    .prepare(
-      `SELECT nd.id, nd.name, nd.npc_type, nd.is_quest_giver, nd.faction_id
-       FROM npc_definitions nd
-       WHERE nd.id = ?`
-    )
-    .bind(targetNpcId)
-    .first<{
-      id: string;
-      name: string;
-      npc_type: string;
-      is_quest_giver: number;
-      faction_id: string | null;
-    }>();
-
-  if (!npc) {
-    return {
-      success: false,
-      outcome: 'NPC_NOT_FOUND',
-      details: { error: `NPC not found: ${targetNpcId}` },
-    };
-  }
-
-  // Get character context for dialogue conditions
-  const character = await db
-    .prepare(
-      `SELECT c.id, c.current_tier, c.humanity,
-              cf.credits
-       FROM characters c
-       LEFT JOIN character_finances cf ON c.id = cf.character_id
-       WHERE c.id = ?`
-    )
-    .bind(characterId)
-    .first<{
-      id: string;
-      current_tier: number;
-      humanity: number;
-      credits: number;
-    }>();
-
-  if (!character) {
-    return {
-      success: false,
-      outcome: 'CHARACTER_ERROR',
-      details: { error: 'Could not load character data' },
-    };
-  }
-
-  // If specific dialogue tree requested, fetch from DB
-  let dialogueNode = null;
-  let responseText = '';
-  const effects: DialogueEffect[] = [];
-
-  if (dialogueTreeId && nodeId) {
-    // Get specific dialogue node
-    dialogueNode = await db
-      .prepare(
-        `SELECT dn.*, dt.npc_id FROM dialogue_nodes dn
-         JOIN dialogue_trees dt ON dn.tree_id = dt.id
-         WHERE dn.id = ? AND dn.tree_id = ?`
-      )
-      .bind(nodeId, dialogueTreeId)
-      .first<{
-        id: string;
-        text: string;
-        node_type: string;
-        on_display_effects: string | null;
-        flag_changes: string | null;
-        relationship_changes: string | null;
-      }>();
-
-    if (dialogueNode) {
-      responseText = dialogueNode.text;
-
-      // Parse effects from node
-      if (dialogueNode.on_display_effects) {
-        const nodeEffects = JSON.parse(dialogueNode.on_display_effects);
-        effects.push(...nodeEffects);
-      }
-    }
-
-    // If a choice was made, get response effects
-    if (choiceId) {
-      const response = await db
-        .prepare(`SELECT * FROM dialogue_responses WHERE id = ?`)
-        .bind(choiceId)
-        .first<{
-          id: string;
-          relationship_change: number;
-          reputation_changes: string | null;
-          flag_changes: string | null;
-          grants_items: string | null;
-          removes_items: string | null;
-          grants_xp: number;
-          grants_credits: number;
-          starts_combat: number;
-          triggers_event_id: string | null;
-        }>();
-
-      if (response) {
-        // Apply relationship change
-        if (response.relationship_change !== 0) {
-          effects.push({
-            type: 'MODIFY_RELATION',
-            target: npc.id,
-            value: response.relationship_change,
-          });
-        }
-
-        // Apply reputation changes
-        if (response.reputation_changes) {
-          const repChanges = JSON.parse(response.reputation_changes);
-          for (const [factionId, amount] of Object.entries(repChanges)) {
-            effects.push({
-              type: 'MODIFY_REP',
-              target: factionId,
-              value: amount as number,
-            });
-          }
-        }
-
-        // Grant items
-        if (response.grants_items) {
-          const items = JSON.parse(response.grants_items);
-          for (const item of items) {
-            effects.push({
-              type: 'GIVE_ITEM',
-              target: item.itemId || item.id,
-              value: item.quantity || 1,
-            });
-          }
-        }
-
-        // Remove items
-        if (response.removes_items) {
-          const items = JSON.parse(response.removes_items);
-          for (const item of items) {
-            effects.push({
-              type: 'TAKE_ITEM',
-              target: item.itemId || item.id,
-              value: item.quantity || 1,
-            });
-          }
-        }
-
-        // Grant XP/Credits
-        if (response.grants_xp > 0) {
-          effects.push({ type: 'GIVE_XP', value: response.grants_xp });
-        }
-        if (response.grants_credits > 0) {
-          effects.push({ type: 'GIVE_CREDITS', value: response.grants_credits });
-        }
-      }
-    }
-  } else {
-    // Generic dialogue interaction without specific tree
-    responseText = `${npc.name} acknowledges you with a nod.`;
-  }
-
-  // Apply effects
-  const appliedEffects: Array<{ type: string; target?: string; result: string }> = [];
-
-  for (const effect of effects) {
-    switch (effect.type) {
-      case 'MODIFY_REP':
-        if (effect.target && typeof effect.value === 'number') {
-          await updateFactionReputation(db, characterId, effect.target, effect.value);
-          appliedEffects.push({ type: 'REPUTATION', target: effect.target, result: `${effect.value > 0 ? '+' : ''}${effect.value}` });
-        }
-        break;
-
-      case 'MODIFY_RELATION':
-        // Update NPC relationship
-        if (effect.target && typeof effect.value === 'number') {
-          appliedEffects.push({ type: 'RELATIONSHIP', target: npc.name, result: `${effect.value > 0 ? '+' : ''}${effect.value}` });
-        }
-        break;
-
-      case 'GIVE_ITEM':
-        if (effect.target) {
-          const qty = typeof effect.value === 'number' ? effect.value : 1;
-          // Check if character already has this item
-          const existing = await db
-            .prepare(
-              `SELECT id, quantity FROM character_inventory WHERE character_id = ? AND item_id = ?`
-            )
-            .bind(characterId, effect.target)
-            .first<{ id: string; quantity: number }>();
-
-          if (existing) {
-            await db
-              .prepare(`UPDATE character_inventory SET quantity = quantity + ? WHERE id = ?`)
-              .bind(qty, existing.id)
-              .run();
-          } else {
-            await db
-              .prepare(
-                `INSERT INTO character_inventory (id, character_id, item_id, quantity, created_at)
-                 VALUES (?, ?, ?, ?, datetime('now'))`
-              )
-              .bind(nanoid(), characterId, effect.target, qty)
-              .run();
-          }
-          appliedEffects.push({ type: 'ITEM_RECEIVED', target: effect.target, result: `+${qty}` });
-        }
-        break;
-
-      case 'TAKE_ITEM':
-        if (effect.target) {
-          const qty = typeof effect.value === 'number' ? effect.value : 1;
-          await db
-            .prepare(
-              `UPDATE character_inventory SET quantity = quantity - ?
-               WHERE character_id = ? AND item_id = ? AND quantity >= ?`
-            )
-            .bind(qty, characterId, effect.target, qty)
-            .run();
-          appliedEffects.push({ type: 'ITEM_GIVEN', target: effect.target, result: `-${qty}` });
-        }
-        break;
-
-      case 'GIVE_XP':
-        if (typeof effect.value === 'number') {
-          await db
-            .prepare(`UPDATE characters SET current_xp = current_xp + ? WHERE id = ?`)
-            .bind(effect.value, characterId)
-            .run();
-          appliedEffects.push({ type: 'XP', result: `+${effect.value}` });
-        }
-        break;
-
-      case 'GIVE_CREDITS':
-        if (typeof effect.value === 'number') {
-          await db
-            .prepare(`UPDATE character_finances SET credits = credits + ? WHERE character_id = ?`)
-            .bind(effect.value, characterId)
-            .run();
-          appliedEffects.push({ type: 'CREDITS', result: `+${effect.value}` });
-        }
-        break;
-
-      case 'START_QUEST':
-        if (typeof effect.target === 'string') {
-          const questResult = await startQuestFromTrigger(db, characterId, effect.target);
-          if (questResult.success) {
-            appliedEffects.push({ type: 'QUEST_STARTED', target: effect.target, result: 'accepted' });
-          }
-        }
-        break;
-
-      case 'ADVANCE_QUEST':
-      case 'COMPLETE_QUEST':
-        // Quest progress from dialogue
-        if (effect.target) {
-          const questUpdate = await updateQuestProgress(db, characterId, 'DIALOGUE', effect.target);
-          if (questUpdate.objectivesCompleted.length > 0) {
-            appliedEffects.push({ type: 'QUEST_PROGRESS', target: effect.target, result: 'objective completed' });
-          }
-        }
-        break;
-    }
-  }
-
-  // Check if this dialogue completes a mission checkpoint
-  const checkpointCompleted = await completeCheckpoint(
-    db, instanceId, 'DIALOGUE', [targetNpcId, npc.name]
-  );
-
-  return {
-    success: true,
-    outcome: checkpointCompleted ? 'DIALOGUE_CHECKPOINT_COMPLETE' : 'DIALOGUE_COMPLETE',
-    details: {
-      npc: {
-        id: npc.id,
-        name: npc.name,
-        type: npc.npc_type,
-        isQuestGiver: npc.is_quest_giver === 1,
-      },
-      dialogueTreeId: dialogueTreeId ?? null,
-      nodeId: nodeId ?? null,
-      choiceId: choiceId ?? null,
-      response: responseText,
-      effects: appliedEffects,
-      checkpointCompleted,
-    },
-  };
 }
 
 // =============================================================================

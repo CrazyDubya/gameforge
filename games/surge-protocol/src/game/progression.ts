@@ -23,4 +23,6 @@ export const ATTRIBUTE_USES: Record<string, string> = {
   AGI: 'Being harder to hit',
   VEL: 'Moving first',
   END: `Health (${HEALTH_PER_ENDURANCE} per point)`,
+  RSN: 'Arguing your case with people',
+  EMP: 'Reading what people do not say',
 };

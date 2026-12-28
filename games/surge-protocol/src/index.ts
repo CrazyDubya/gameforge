@@ -18,12 +18,9 @@ import { augmentationRoutes } from './api/augmentations';
 import { adminRoutes } from './api/admin';
 import { economyRoutes } from './api/economy';
 import { algorithmRoutes } from './api/algorithm';
-import { questRoutes } from './api/quests';
 import { vehicleRoutes } from './api/vehicles';
 import { saveRoutes } from './api/saves';
 import { combatRoutes } from './api/combat';
-import { npcRoutes } from './api/npc';
-import { dialogueRoutes } from './api/dialogue';
 import { achievementRoutes } from './api/achievements';
 import { storyRoutes } from './api/story';
 import { progressionRoutes } from './api/progression';
@@ -96,8 +93,7 @@ app.route('/internal/admin', adminRoutes);
 // without a login, and some change the world for everyone. They stay off until
 // they are reviewed; remove a section from this list to open it.
 const UNFINISHED = [
-  'analytics', 'contracts', 'dialogue', 'drones', 'npcs',
-  'procedural', 'settings', 'story', 'worldstate',
+  'analytics', 'contracts', 'drones', 'procedural', 'settings', 'worldstate',
 ];
 for (const section of UNFINISHED) {
   app.use(`/api/${section}/*`, async (c, next) => (c.env.UNFINISHED_API === 'on' ? next() : c.notFound()));
@@ -112,15 +108,12 @@ app.route('/api/world', worldRoutes);
 app.route('/api/items', itemRoutes);
 app.route('/api/augmentations', augmentationRoutes);
 app.route('/api/algorithm', algorithmRoutes);
-app.route('/api/quests', questRoutes);
 app.route('/api/vehicles', vehicleRoutes);
 app.route('/api/saves', saveRoutes);
 app.route('/api/combat', combatRoutes);
-app.route('/api/npcs', npcRoutes);
-app.route('/api/dialogue', dialogueRoutes);
 app.route('/api/achievements', achievementRoutes);
 
-// Story and narrative routes
+// People to talk to, and their stories
 app.route('/api/story', storyRoutes);
 
 // Character progression routes (tracks, specializations, tiers, XP)

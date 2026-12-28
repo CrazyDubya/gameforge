@@ -307,8 +307,8 @@ describe('unfinished sections', () => {
     env.UNFINISHED_API = undefined;
     for (const [method, path] of [
       ['POST', '/analytics/events'], ['POST', '/contracts/debts'],
-      ['GET', '/dialogue/trees'], ['GET', '/drones'], ['GET', '/npcs'], ['POST', '/procedural/loot/x/roll'],
-      ['GET', '/settings/player'], ['GET', '/story/arcs'],
+      ['GET', '/dialogue/trees'], ['GET', '/drones'], ['GET', '/npcs'], ['GET', '/quests'], ['POST', '/procedural/loot/x/roll'],
+      ['GET', '/settings/player'],
       ['POST', '/worldstate/weather'], ['GET', '/blackmarket/contacts'],
     ] as const) {
       expect((await client()(method, path, method === 'POST' ? {} : undefined)).status, path).toBe(404);
