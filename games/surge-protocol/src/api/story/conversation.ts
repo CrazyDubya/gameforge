@@ -8,7 +8,7 @@
 
 import { nanoid } from 'nanoid';
 import { getSkillCheckData, xpStatement } from '../../db';
-import { ledgerStatement, type Guard } from '../../db/money';
+import { moneyStatements, type Guard } from '../../db/money';
 import { getAttributeModifier } from '../../game/mechanics/dice';
 import { rollSkillCheck, skillCheckOdds } from '../../game/mechanics/skillCheck';
 import {
@@ -76,7 +76,7 @@ async function load(db: D1Database, characterId: string): Promise<Loaded> {
 }
 
 /** The bonus on a roll, for a skill or for a bare attribute. */
-async function checkBonus(db: D1Database, characterId: string, uses: string): Promise<{ name: string; bonus: number }> {
+export async function checkBonus(db: D1Database, characterId: string, uses: string): Promise<{ name: string; bonus: number }> {
   const skill = await getSkillCheckData(db, characterId, uses);
   if (skill) return { name: skill.skillName, bonus: skill.totalBonus };
   const attribute = await db
@@ -272,11 +272,13 @@ async function save(
         ]
       : []),
     ...(xp > 0 ? [xpStatement(db, characterId, xp, mine)] : []),
-    ...(cost ? moneyStatements(db, characterId, -cost.credits, cost.type, cost.for, mine) : []),
+    ...(cost ? moneyStatements(db, { characterId, change: -cost.credits, type: cost.type, description: cost.for }, mine) : []),
     ...done
       .filter((story) => story.reward.credits > 0)
       .flatMap((story) =>
-        moneyStatements(db, characterId, story.reward.credits, 'MISSION_REWARD', `Story: ${story.name}`, mine)
+        moneyStatements(db, {
+          characterId, change: story.reward.credits, type: 'MISSION_REWARD', description: `Story: ${story.name}`,
+        }, mine)
       ),
   ]);
   if (moved!.meta.changes === 0) throw movedOn();
@@ -299,25 +301,4 @@ async function save(
     ],
     overview: describeOverview(after),
   };
-}
-
-function moneyStatements(
-  db: D1Database, characterId: string, change: number,
-  type: 'MEDICAL' | 'DEBT_PAYMENT' | 'MISSION_REWARD', description: string, guard: Guard
-): D1PreparedStatement[] {
-  const [earned, spent] = [Math.max(change, 0), Math.max(-change, 0)];
-  return [
-    db
-      .prepare(
-        `INSERT INTO character_finances (id, character_id, primary_currency_balance, total_earned_career, total_spent_career)
-         SELECT ?, ?, ?, ?, ? WHERE ${guard.sql}
-         ON CONFLICT(character_id) DO UPDATE SET
-           primary_currency_balance = primary_currency_balance + excluded.primary_currency_balance,
-           total_earned_career = total_earned_career + excluded.total_earned_career,
-           total_spent_career = total_spent_career + excluded.total_spent_career,
-           updated_at = datetime('now')`
-      )
-      .bind(nanoid(), characterId, change, earned, spent, ...guard.params),
-    ledgerStatement(db, { characterId, type, change, description }, guard),
-  ];
 }

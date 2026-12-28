@@ -5957,3 +5957,55 @@ INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, cate
 ('ach-kept-word', 'KEPT_WORD', 'Good for Your Word', 'Finish a story.', 'City', 'STORIES_DONE', 1, 5, 10, 25, NULL),
 ('ach-known-face', 'KNOWN_FACE', 'A Known Face', 'Finish 4 stories.', 'City', 'STORIES_DONE', 4, 25, 75, 400, 'A Known Face'),
 ('ach-family', 'FAMILY', 'Chosen Family', 'Reach 81 standing with someone.', 'City', 'CLOSEST_PERSON', 81, 25, 100, 400, NULL);
+
+-- ############################################################
+-- CONTRACTS AND LOANS
+-- ############################################################
+
+-- The terms are in src/game/contracts.ts and src/game/loans.ts. How far a
+-- contract is and what a loan costs today are worked out when asked. claim
+-- keeps two requests from settling the same row.
+CREATE TABLE IF NOT EXISTS courier_contracts (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    contract TEXT NOT NULL,
+    signed_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DONE', 'BROKEN', 'EXPIRED', 'QUIT')),
+    ended_at TEXT,
+    credits INTEGER NOT NULL DEFAULT 0, -- what it paid, or cost, in the end
+    claim TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_courier_contracts_active
+    ON courier_contracts(character_id, contract) WHERE status = 'ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_courier_contracts_character ON courier_contracts(character_id, ended_at);
+
+CREATE TABLE IF NOT EXISTS courier_loans (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    lender TEXT NOT NULL,
+    borrowed INTEGER NOT NULL CHECK (borrowed > 0),
+    fee INTEGER NOT NULL,
+    paid INTEGER NOT NULL DEFAULT 0,
+    taken_on TEXT NOT NULL, -- day
+    due_on TEXT NOT NULL,   -- day
+    asked INTEGER NOT NULL DEFAULT 0, -- BOOLEAN, for more time
+    closed_on TEXT,         -- day
+    was_late INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
+    claim TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_courier_loans_open
+    ON courier_loans(character_id, lender) WHERE closed_on IS NULL;
+
+INSERT OR IGNORE INTO enum_transaction_type (value) VALUES ('LOAN'), ('CONTRACT');
+
+-- Not a street fight: it waits for couriers who owe the Tigers
+INSERT OR IGNORE INTO combat_encounters (id, name, description, encounter_type, difficulty_rating, enemy_spawn_groups, xp_reward, cred_reward, item_drops, retreat_possible) VALUES
+('enc-debt', 'Past Due', 'Two Tigers and a card reader. One of them is there for the card reader.', 'COLLECTION', 1,
+    '[{"type":"TIGER","count":1},{"type":"LOOKOUT","count":1}]', 25, 0, '[]', 1);
+
+INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, category, counter_type, counter_target, points, xp_reward, credit_reward, title_reward) VALUES
+('ach-signed', 'SIGNED', 'On the Dotted Line', 'Fulfil a contract.', 'Money', 'CONTRACTS_DONE', 1, 5, 10, 25, NULL),
+('ach-contracted', 'CONTRACTED', 'Reliable', 'Fulfil 10 contracts.', 'Money', 'CONTRACTS_DONE', 10, 25, 100, 500, 'The Reliable'),
+('ach-paid-back', 'PAID_BACK', 'Paid Back', 'Pay back a loan on time.', 'Money', 'LOANS_REPAID', 1, 5, 10, 25, NULL),
+('ach-good-for-it', 'GOOD_FOR_IT', 'Good for It', 'Pay back 5 loans on time.', 'Money', 'LOANS_REPAID', 5, 20, 50, 250, 'Good for It');

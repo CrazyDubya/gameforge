@@ -100,9 +100,13 @@ export function MissionCard({
         ) : (
           !!mission.standingBonus && (
             <p class={styles.bonus}>
-              Includes {Math.round(mission.standingBonus * 100)}% extra pay for who you know.
+              Includes {Math.round(mission.standingBonus * 100)}% extra pay for who you know and what you signed.
             </p>
           )
+        )}
+
+        {isAvailable && mission.contractNote && (
+          <p class={mission.contractNote.good ? styles.bonus : styles.warning}>{mission.contractNote.text}</p>
         )}
 
         {isActive && timeRemaining && (

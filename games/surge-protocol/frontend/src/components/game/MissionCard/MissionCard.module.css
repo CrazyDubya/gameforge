@@ -54,6 +54,7 @@
 
 .employer,
 .locked,
+.warning,
 .bonus {
   font-family: var(--font-ui);
   font-size: var(--text-xs);
@@ -71,6 +72,10 @@
 
 .bonus {
   color: var(--accent-success);
+}
+
+.warning {
+  color: var(--accent-danger);
 }
 
 /* ===========================================

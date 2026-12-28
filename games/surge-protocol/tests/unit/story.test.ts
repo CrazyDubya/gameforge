@@ -51,6 +51,7 @@ describe.each(people)('$name', (person) => {
   it('only asks for flags that something sets', () => {
     const set = new Set([
       ...people.flatMap(effects).flatMap((e) => e.flags ?? []),
+      'CORPO_LOAN', // Borrowing from a corporation
       ...person.scenes.filter((s) => s.once).map((s) => `seen:${person.code}.${s.id}`),
     ]);
     const asked = conditions(person).flatMap((c) => [...(c.flags ?? []), ...(c.notFlags ?? [])]);
@@ -86,6 +87,7 @@ it('plays through whole careers without getting stuck, and reaches every node', 
       state.today = new Set();
       state.tier = Math.min(10, 1 + Math.floor(day / 5));
       state.credits = seed % 2 ? 100_000 : 0;
+      if (day === 30 && seed % 4 < 2) state.flags.add('CORPO_LOAN');
       state.deliveries += 1;
       state.perfect += seed % 5 ? 1 : 0;
       if (seed % 3 === 0) state.humanity = Math.max(0, state.humanity - (seed % 7));

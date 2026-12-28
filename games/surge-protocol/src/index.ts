@@ -93,7 +93,7 @@ app.route('/internal/admin', adminRoutes);
 // without a login, and some change the world for everyone. They stay off until
 // they are reviewed; remove a section from this list to open it.
 const UNFINISHED = [
-  'analytics', 'contracts', 'drones', 'procedural', 'settings', 'worldstate',
+  'analytics', 'drones', 'procedural', 'settings', 'worldstate',
 ];
 for (const section of UNFINISHED) {
   app.use(`/api/${section}/*`, async (c, next) => (c.env.UNFINISHED_API === 'on' ? next() : c.notFound()));

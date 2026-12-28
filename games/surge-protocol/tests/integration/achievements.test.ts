@@ -68,7 +68,7 @@ describe('the list', () => {
 
   it('starts empty for a new courier', async () => {
     const { data } = await ghost.call('GET', '/achievements');
-    expect(data.achievements).toHaveLength(31);
+    expect(data.achievements).toHaveLength(35);
     expect(data.achievements.filter((a: any) => a.ready || a.claimedAt)).toEqual([]);
     expect(data).toMatchObject({ points: { earned: 0 }, title: null });
   });

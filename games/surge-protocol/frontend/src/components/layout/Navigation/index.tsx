@@ -2,6 +2,7 @@ import { useEffect } from 'preact/hooks';
 import { Link, useLocation } from 'wouter-preact';
 import { loadAchievements, readyCount } from '@/stores/achievementStore';
 import { loadStories, newsCount } from '@/stores/storyStore';
+import { lateLoans, loadDeals } from '@/stores/dealStore';
 import { activeCharacterId } from '@/stores/authStore';
 import styles from './Navigation.module.css';
 
@@ -13,7 +14,7 @@ const NAV_ITEMS = [
   { path: '/algorithm', label: 'Algorithm', icon: '◇', description: 'AI handler' },
   { path: '/character', label: 'Character', icon: '◉', description: 'Stats & augments' },
   { path: '/inventory', label: 'Inventory', icon: '◫', description: 'Gear & items' },
-  { path: '/market', label: 'Market', icon: '¥', description: 'Shops & ledger' },
+  { path: '/market', label: 'Market', icon: '¥', description: 'Shops & loans' },
   { path: '/factions', label: 'Factions', icon: '⬡', description: 'Alliances & rep' },
   { path: '/war', label: 'War', icon: '⚔', description: 'Faction conflicts' },
   { path: '/achievements', label: 'Achievements', icon: '★', description: 'Goals & rankings' },
@@ -25,6 +26,7 @@ export function Navigation() {
   useEffect(() => {
     loadAchievements();
     loadStories();
+    loadDeals();
   }, [characterId]);
 
   // Pages inside a section, like /factions/:id, belong to it
@@ -51,6 +53,9 @@ export function Navigation() {
                   )}
                   {item.path === '/people' && newsCount.value > 0 && (
                     <span class={styles.count} aria-label={`${newsCount.value} want to talk`}>{newsCount.value}</span>
+                  )}
+                  {item.path === '/market' && lateLoans.value > 0 && (
+                    <span class={`${styles.count} ${styles.alert}`} aria-label={`${lateLoans.value} late`}>{lateLoans.value}</span>
                   )}
                 </span>
                 <span class={styles.description}>{item.description}</span>

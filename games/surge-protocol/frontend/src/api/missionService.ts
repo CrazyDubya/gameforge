@@ -45,6 +45,7 @@ interface RawDefinition {
   faction?: { id: string; name: string } | null;
   reputation_reward?: number;
   standing_bonus?: number;
+  contract_note?: { good: boolean; text: string } | null;
   locked_reason?: string | null;
 }
 
@@ -122,6 +123,7 @@ export interface CompleteMissionRequest {
 
 export interface CompleteMissionResponse {
   outcome: string;
+  deals: Array<{ good: boolean; text: string }>;
   rewards: MissionRewards;
   message: string;
 }
@@ -159,6 +161,7 @@ function toDefinition(raw: RawDefinition): MissionDefinition {
     baseReputation: raw.reputation_reward ?? 0,
     faction: raw.faction ?? undefined,
     standingBonus: raw.standing_bonus,
+    contractNote: raw.contract_note ?? undefined,
     lockedReason: raw.locked_reason ?? undefined,
   };
 }

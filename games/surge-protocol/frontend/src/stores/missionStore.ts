@@ -31,6 +31,8 @@ export interface MissionDefinition {
   faction?: { id: string; name: string };
   /** Extra pay for good standing with that faction: 0.05 is 5% */
   standingBonus?: number;
+  /** What the job does to a contract the player signed */
+  contractNote?: { good: boolean; text: string };
   /** Why the player cannot take it yet */
   lockedReason?: string;
 }
@@ -96,6 +98,8 @@ export interface Payout {
   reputation: Array<{ factionId: string; name: string; change: number; value: number; tier: string }>;
   /** Set when the delivery counted in a faction war */
   war: { warName: string; points: number; captured: boolean; district: string | null } | null;
+  /** Contracts that ended and cuts that lenders took */
+  deals: Array<{ good: boolean; text: string }>;
 }
 
 export type MissionStatus =

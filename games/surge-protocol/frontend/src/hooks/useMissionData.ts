@@ -163,7 +163,7 @@ export function useMissionData() {
     );
     if (!response) return;
     setActiveMission(null);
-    lastPayout.value = { title: mission.definition.title, ...response.rewards };
+    lastPayout.value = { title: mission.definition.title, deals: response.deals, ...response.rewards };
     await Promise.all([refreshCharacter(characterId), loadAvailable()]);
   }, [characterId, run, loadAvailable]);
 

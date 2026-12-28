@@ -32,6 +32,8 @@ import {
   reputationStatement,
   hasPerk,
 } from '../../db';
+import { contractBonus, contractNote, getActiveContracts, settleContracts } from '../contracts/contracts';
+import { takeCuts } from '../contracts/loans';
 import { getPayBonus, getReputationTier, parseReputationMap } from '../../game/factions';
 import { CHEN_PAY_BONUS } from '../../game/story';
 import { contributeMission } from '../faction/wars';
@@ -420,11 +422,12 @@ missionRoutes.get('/available', async (c) => {
   const activeEvents = await getActiveDistrictEvents(c.env.CACHE, districtId);
   const modifiers = getEffectiveModifiers(activeEvents);
 
-  const [vehicle, factions, standings, chenBonus] = await Promise.all([
+  const [vehicle, factions, standings, chenBonus, contracts] = await Promise.all([
     getActiveVehicle(c.env.DB, characterId),
     getAllFactions(c.env.DB),
     getStandings(c.env.DB, characterId),
     getChenBonus(c.env.DB, characterId),
+    getActiveContracts(c.env.DB, characterId),
   ]);
   const factionName = (id: string) => factions.find((f) => f.id === id)?.name ?? id;
 
@@ -433,7 +436,7 @@ missionRoutes.get('/available', async (c) => {
     const rewardMod = modifiers.get('MISSION_REWARD') || 1.0;
     const dangerMod = modifiers.get('ROUTE_DANGER') || 1.0;
     const employer = mission.source_faction_id;
-    const payBonus = (employer ? getPayBonus(standings.get(employer) ?? 0) : 0) + chenBonus;
+    const payBonus = (employer ? getPayBonus(standings.get(employer) ?? 0) : 0) + chenBonus + contractBonus(contracts, employer);
     const missing = Object.entries(parseReputationMap(mission.required_reputation)).find(
       ([factionId, value]) => (standings.get(factionId) ?? 0) < value
     );
@@ -445,6 +448,7 @@ missionRoutes.get('/available', async (c) => {
         ? parseReputationMap(mission.reputation_rewards)[employer] ?? 0
         : 0,
       standing_bonus: payBonus,
+      contract_note: contractNote(contracts, employer),
       locked_reason: missing
         ? `Needs ${missing[1]} standing with ${factionName(missing[0])}. You have ${standings.get(missing[0]) ?? 0}.`
         : null,
@@ -942,9 +946,10 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
 
   const employer = mission.source_faction_id;
   const standing = employer ? (await getStandings(c.env.DB, characterId)).get(employer) ?? 0 : 0;
-  const standingBonus = getPayBonus(standing) + (await getChenBonus(c.env.DB, characterId));
+  const standingBonus = getPayBonus(standing) + (await getChenBonus(c.env.DB, characterId)) +
+    contractBonus(await getActiveContracts(c.env.DB, characterId), employer);
 
-  // Apply all multipliers: outcome * time bonus * district events * standing with the employer and Chen
+  // Apply all multipliers: outcome * time bonus * district events * standing, Chen and contracts
   const finalCredits = Math.floor(
     mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod * (1 + standingBonus)
   );
@@ -1087,6 +1092,15 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     }
   }
 
+  // Lenders who wait take their cut first, then contracts pay out or break
+  let deals: Array<{ good: boolean; text: string }> = [];
+  try {
+    deals = await takeCuts(c.env.DB, characterId, finalCredits);
+    deals.push(...(await settleContracts(c.env.DB, characterId)));
+  } catch (err) {
+    console.error(`Mission ${instanceId} was paid but its contracts or loans were not settled`, err);
+  }
+
   // Get updated character
   const [updatedCharacter, standings, factions] = await Promise.all([
     getCharacter(c.env.DB, characterId),
@@ -1119,10 +1133,13 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     message += ` District conditions granted a ${Math.round((eventRewardMod - 1) * 100)}% bonus.`;
   }
 
+  message += deals.map((deal) => ` ${deal.text}`).join('');
+
   return c.json({
     success: true,
     data: {
       outcome: completion.outcome,
+      deals,
       rewards: {
         credits: finalCredits,
         xp: finalXp,

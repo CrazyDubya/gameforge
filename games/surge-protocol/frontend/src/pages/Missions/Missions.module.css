@@ -185,3 +185,15 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.contractsLink {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--accent-algorithm);
+  text-decoration: none;
+}
+
+.contractsLink:hover {
+  text-decoration: underline;
+}

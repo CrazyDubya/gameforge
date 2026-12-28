@@ -81,6 +81,9 @@ export function CurrentMission() {
               <Link href="/war">{payout.war.warName}</Link>.
             </p>
           )}
+          {payout.deals.map((deal) => (
+            <p key={deal.text} class={deal.good ? styles.up : styles.down}>{deal.text}</p>
+          ))}
           {payout.tierUp && (
             <p class={styles.tierUp}>
               You reached Tier {payout.newTier}. New missions are open, and you have <Link href="/character">points to spend</Link>.

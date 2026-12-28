@@ -80,6 +80,7 @@ export function MissionDetail({
         <p class={styles.description}>{mission.description}</p>
         {mission.employer && <p class={styles.description}>For {mission.employer.name}.</p>}
         {mission.lockedReason && <p class={styles.description}>{mission.lockedReason}</p>}
+        {isAvailable && mission.contractNote && <p class={styles.description}>{mission.contractNote.text}</p>}
       </div>
 
       {/* Status Banner (for active/completed/failed) */}

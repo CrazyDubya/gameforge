@@ -31,6 +31,10 @@ export const STATS: Record<string, string> = {
   STORIES_DONE: "(SELECT COUNT(*) FROM character_stories s WHERE s.character_id = c.id AND s.status = 'DONE')",
   CLOSEST_PERSON:
     '(SELECT MAX(0, COALESCE(MAX(p.standing), 0)) FROM character_people p WHERE p.character_id = c.id)',
+  CONTRACTS_DONE: "(SELECT COUNT(*) FROM courier_contracts k WHERE k.character_id = c.id AND k.status = 'DONE')",
+  // Paid back the same day does not count: nobody took a risk
+  LOANS_REPAID:
+    '(SELECT COUNT(*) FROM courier_loans l WHERE l.character_id = c.id AND l.closed_on > l.taken_on AND l.was_late = 0)',
   ACHIEVEMENT_POINTS: `(SELECT COALESCE(SUM(d.points), 0) FROM character_achievements a
     JOIN achievement_definitions d ON d.id = a.achievement_id WHERE a.character_id = c.id)`,
 };

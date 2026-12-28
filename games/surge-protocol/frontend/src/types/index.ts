@@ -83,6 +83,7 @@ export interface Mission {
   reward: MissionReward;
   employer?: { id: string; name: string };
   standingBonus?: number;
+  contractNote?: { good: boolean; text: string };
   lockedReason?: string;
   origin?: Location;
   destination?: Location;
