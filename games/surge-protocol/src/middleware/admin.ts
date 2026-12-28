@@ -9,7 +9,7 @@
  */
 
 import type { Context, Next } from 'hono';
-import { verifyJWT } from './auth';
+import { isSignedOut, verifyJWT } from './auth';
 
 /**
  * Admin authentication middleware.
@@ -42,7 +42,7 @@ export function adminMiddleware() {
         if (payload && payload.type === 'access') {
           // Check if user has admin role
           const db = c.env?.DB as D1Database | undefined;
-          if (db && payload.sub) {
+          if (db && payload.sub && !(await isSignedOut(db, payload))) {
             const user = await db
               .prepare('SELECT role FROM users WHERE id = ?')
               .bind(payload.sub)

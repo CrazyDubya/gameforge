@@ -252,7 +252,8 @@ The whole database (155 tables and its seed data) is in `migrations/0001_initial
 - **Factions**: Reputation, territory control, wars
 - **Narrative**: What each courier did with whom (the writing is in `src/game/story/`)
 - **Social**: Crews, leaderboards, analytics
-- **Persistence**: Saves, profiles, game configuration
+- **Persistence**: Accounts and settings; everything a courier does is kept on the server, so there is nothing to save by hand
+- **Balance**: `npm run balance` prints what the numbers should do; operators see what players do at `/balance`
 
 See [documentation/schema/](./documentation/schema/) for detailed specifications.
 

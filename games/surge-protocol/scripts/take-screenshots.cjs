@@ -352,6 +352,28 @@ async function settings(page) {
   await Promise.all([page.waitForResponse(/\/settings$/), page.getByLabel('Normal', { exact: true }).check()]);
 }
 
+/** The balance report, for an operator with a city full of couriers. */
+async function balance(page) {
+  d1('--command', `
+    UPDATE users SET role = 'ADMIN' WHERE email = '${EMAIL}';
+    UPDATE character_missions SET current_state = json_set(COALESCE(current_state, '{}'), '$.tier', 1 + length(id) % 3) WHERE id LIKE 'shot-%';
+    UPDATE combat_instances SET turn_order = '{"tier":3}' WHERE id LIKE 'shot-%';
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 240)
+    INSERT INTO mission_log (id, mission_instance_id, event_type, event_data)
+    SELECT 'shot-log-' || i, 'shot-' || (1 + i % 40), 'ACTION', json_object('action', json_object('actionType', 'SKILL_CHECK'), 'result', json_object('details',
+      json_object('skill', CASE i % 5 WHEN 0 THEN 'DRIVING' WHEN 1 THEN 'STEALTH' WHEN 2 THEN 'HACKING' WHEN 3 THEN 'STREETWISE' ELSE 'OBSERVATION' END,
+        'difficulty', 5 + i % 3, 'totalBonus', i % 2, 'checkpointCompleted', json(CASE WHEN i * 7 % 10 < 6 THEN 'true' ELSE 'false' END),
+        'cargoDamage', CASE WHEN i * 7 % 10 < 6 THEN 0 ELSE 10 END)))
+    FROM n`);
+  await page.goto(`${UI}/settings`);
+  await page.getByRole('link', { name: 'Balance report' }).click();
+  await shot(page, 'app-balance', 'Skill checks passed');
+  const phone = await login(page.context().browser(), MOBILE);
+  await phone.goto(`${UI}/balance`);
+  await shot(phone, 'mobile-balance', 'Skill checks passed');
+  await phone.context().close();
+}
+
 /** One fight: started on the desktop, picked up on the phone, finished on the desktop. */
 async function combat(browser) {
   const page = await login(browser, DESKTOP);
@@ -366,6 +388,7 @@ async function combat(browser) {
   await drones(page);
   await days(page);
   await settings(page);
+  await balance(page);
   await page.goto(`${UI}/combat`);
   await shot(page, 'app-combat', 'Stripes on Chrome Row');
   await page.getByRole('button', { name: 'Fight', exact: true }).first().click();

@@ -259,7 +259,10 @@ describe('settings', () => {
       expect((await refresh(ghost.tokens.refreshToken)).status).toBe(401);
       expect((await refresh(data.refreshToken)).status).toBe(200);
       expect((await login(PASSWORD)).status).toBe(200);
-      expect((await ghost.call('GET', '/settings')).data.settings).toEqual({ textSize: 'larger' });
+      // The old token stops working at once, the new one keeps the settings
+      expect((await ghost.call('GET', '/settings')).status).toBe(401);
+      expect((await ghost.call('GET', '/missions/available')).status).toBe(401);
+      expect((await client(data.accessToken)('GET', '/settings')).data.settings).toEqual({ textSize: 'larger' });
     } finally {
       vi.useRealTimers();
     }

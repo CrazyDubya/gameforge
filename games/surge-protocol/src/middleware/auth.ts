@@ -283,7 +283,17 @@ export async function verifyPassword(password: string, storedHash: string): Prom
 type Bindings = {
   JWT_SECRET: string;
   CACHE: KVNamespace;
+  DB: D1Database;
 };
+
+/** Whether the account signed out its other devices (or changed its password) after this token was made. */
+export async function isSignedOut(db: D1Database, payload: JWTPayload): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT signed_out_at FROM account_settings WHERE user_id = ?')
+    .bind(payload.sub)
+    .first<{ signed_out_at: number | null }>();
+  return payload.iat < (row?.signed_out_at ?? 0);
+}
 
 /**
  * Authentication middleware.
@@ -299,27 +309,19 @@ export function authMiddleware() {
       });
     }
 
-    const token = authHeader.slice(7);
-
+    let payload: JWTPayload;
     try {
-      const payload = await verifyJWT(token, c.env.JWT_SECRET);
-
-      if (payload.type !== 'access') {
-        throw new HTTPException(401, {
-          message: 'Invalid token type',
-        });
-      }
-
-      // Set context variables
-      c.set('userId', payload.sub);
-      c.set('characterId', payload.characterId);
-      c.set('jwtPayload', payload);
-
-      await next();
+      payload = await verifyJWT(authHeader.slice(7), c.env.JWT_SECRET);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Invalid token';
-      throw new HTTPException(401, { message });
+      throw new HTTPException(401, { message: error instanceof Error ? error.message : 'Invalid token' });
     }
+    if (payload.type !== 'access') throw new HTTPException(401, { message: 'Invalid token type' });
+    if (await isSignedOut(c.env.DB, payload)) throw new HTTPException(401, { message: 'Signed out' });
+
+    c.set('userId', payload.sub);
+    c.set('characterId', payload.characterId);
+    c.set('jwtPayload', payload);
+    await next();
   };
 }
 
@@ -337,7 +339,7 @@ export function optionalAuthMiddleware() {
       try {
         const payload = await verifyJWT(token, c.env.JWT_SECRET);
 
-        if (payload.type === 'access') {
+        if (payload.type === 'access' && !(await isSignedOut(c.env.DB, payload))) {
           c.set('userId', payload.sub);
           c.set('characterId', payload.characterId);
           c.set('jwtPayload', payload);

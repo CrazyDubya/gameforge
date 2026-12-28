@@ -41,16 +41,16 @@ settingsRoutes.use('*', authMiddleware());
 async function describe(c: Context<Env>) {
   const row = await c.env.DB
     .prepare(
-      `SELECT u.email, u.display_name, u.created_at, s.settings FROM users u
+      `SELECT u.email, u.display_name, u.created_at, u.role = 'ADMIN' AS is_operator, s.settings FROM users u
        LEFT JOIN account_settings s ON s.user_id = u.id WHERE u.id = ?`
     )
     .bind(c.get('userId'))
-    .first<{ email: string; display_name: string | null; created_at: string; settings: string | null }>();
+    .first<{ email: string; display_name: string | null; created_at: string; is_operator: number; settings: string | null }>();
   if (!row) return c.json({ success: false, errors: [{ code: 'NOT_FOUND', message: 'Account not found' }] }, 404);
   return c.json({
     success: true,
     data: {
-      account: { email: row.email, displayName: row.display_name, createdAt: row.created_at },
+      account: { email: row.email, displayName: row.display_name, createdAt: row.created_at, isOperator: row.is_operator === 1 },
       settings: row.settings && row.settings !== '{}' ? JSON.parse(row.settings) : null,
     },
   });
@@ -83,7 +83,7 @@ settingsRoutes.patch(
   }
 );
 
-/** Refresh tokens from before now stop working. An access token lasts up to an hour. */
+/** Tokens from before now stop working at once, see isSignedOut. */
 const signOutStatement = (db: D1Database, userId: string) =>
   db
     .prepare(

@@ -19,18 +19,17 @@ import { adminRoutes } from './api/admin';
 import { economyRoutes } from './api/economy';
 import { algorithmRoutes } from './api/algorithm';
 import { vehicleRoutes } from './api/vehicles';
-import { saveRoutes } from './api/saves';
 import { combatRoutes } from './api/combat';
 import { achievementRoutes } from './api/achievements';
 import { storyRoutes } from './api/story';
 import { progressionRoutes } from './api/progression';
 import { droneRoutes } from './api/drones';
 import { contractRoutes } from './api/contracts';
-import { craftingRoutes } from './api/crafting';
 import { socialRoutes } from './api/social';
 import { messagingRoutes } from './api/messaging';
 import { statusRoutes } from './api/status';
 import { settingsRoutes } from './api/settings';
+import { balanceRoutes } from './api/balance';
 import { analyticsRoutes } from './api/analytics';
 import { enumRoutes } from './api/enums';
 import { describeWeather, weatherNow } from './game/weather';
@@ -97,7 +96,6 @@ app.route('/api/items', itemRoutes);
 app.route('/api/augmentations', augmentationRoutes);
 app.route('/api/algorithm', algorithmRoutes);
 app.route('/api/vehicles', vehicleRoutes);
-app.route('/api/saves', saveRoutes);
 app.route('/api/combat', combatRoutes);
 app.route('/api/achievements', achievementRoutes);
 
@@ -113,9 +111,6 @@ app.route('/api/drones', droneRoutes);
 // Contract and debt system routes
 app.route('/api/contracts', contractRoutes);
 
-// Crafting/Fabrication system routes
-app.route('/api/crafting', craftingRoutes);
-
 // Social systems routes (crews, friendships)
 app.route('/api/social', socialRoutes);
 
@@ -130,6 +125,9 @@ app.route('/api/settings', settingsRoutes);
 
 // What a courier did: deliveries and money per day
 app.route('/api/analytics', analyticsRoutes);
+
+// What players do next to what the numbers should do, for operators
+app.route('/api/balance', balanceRoutes);
 
 // Enum reference data routes
 app.route('/api/enums', enumRoutes);

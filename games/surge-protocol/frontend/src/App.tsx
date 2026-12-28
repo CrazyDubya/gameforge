@@ -37,6 +37,7 @@ const Combat = lazy(() => import('@pages/Combat').then((m) => ({ default: m.Comb
 const War = lazy(() => import('@pages/War').then((m) => ({ default: m.War })));
 const CharacterCreate = lazy(() => import('@pages/CharacterCreate').then((m) => ({ default: m.CharacterCreate })));
 const Settings = lazy(() => import('@pages/Settings').then((m) => ({ default: m.Settings })));
+const Balance = lazy(() => import('@pages/Balance').then((m) => ({ default: m.Balance })));
 const NotFound = lazy(() => import('@pages/NotFound').then((m) => ({ default: m.NotFound })));
 
 /**
@@ -126,6 +127,19 @@ export function App() {
                 <ProtectedRoute requireCharacter={false}>
                   <Suspense fallback={<PageLoader />}>
                     <Settings />
+                  </Suspense>
+                </ProtectedRoute>
+              </Layout>
+            )}
+          </Route>
+
+          {/* For operators: the API refuses everybody else */}
+          <Route path="/balance">
+            {() => (
+              <Layout>
+                <ProtectedRoute requireCharacter={false}>
+                  <Suspense fallback={<PageLoader />}>
+                    <Balance />
                   </Suspense>
                 </ProtectedRoute>
               </Layout>

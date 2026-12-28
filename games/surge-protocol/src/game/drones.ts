@@ -110,12 +110,15 @@ const RISK_PER_HACKING = 3;
 export const riskOf = (errand: Errand, hacking: number, weather = 0) =>
   Math.max(MIN_RISK, errand.risk + weather - RISK_PER_HACKING * hacking);
 
+/** Wear of a trip without trouble */
+export const SMOOTH_DAMAGE = 3;
+
 /** What an errand will bring, decided when the drone leaves. Trouble halves the pay. */
 export function flyErrand(errand: Errand, hacking: number, weather = 0, random = Math.random) {
   const trouble = random() * 100 < riskOf(errand, hacking, weather);
   return trouble
     ? { credits: Math.floor(errand.credits / 2), damage: 25 + Math.floor(random() * 21) }
-    : { credits: errand.credits, damage: 3 };
+    : { credits: errand.credits, damage: SMOOTH_DAMAGE };
 }
 
 /** Below this a drone cannot leave on an errand. At 0 it does not help either. */
@@ -129,5 +132,7 @@ const MACHINIST = 'track-machinist';
 export const slotsFor = (tier: number, trackId: string | null) =>
   Math.min(3, 1 + Math.floor(tier / 2)) + (trackId === MACHINIST ? 1 : 0);
 
-export const repairPrice = (model: DroneModel, condition: number) => Math.ceil((model.price * 0.25 * (100 - condition)) / 100);
+/** A full repair costs this share of the price */
+export const REPAIR_SHARE = 0.25;
+export const repairPrice = (model: DroneModel, condition: number) => Math.ceil((model.price * REPAIR_SHARE * (100 - condition)) / 100);
 export const salePrice = (model: DroneModel, condition: number) => Math.floor((model.price * 0.5 * condition) / 100);

@@ -1,0 +1,103 @@
+.intro {
+  max-width: 70ch;
+  color: var(--text-secondary);
+}
+
+.wide {
+  overflow-x: auto;
+}
+
+.wide table {
+  min-width: 34rem;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-bottom: var(--space-3);
+  color: var(--text-secondary);
+}
+
+.key span::before {
+  display: inline-block;
+  margin-right: var(--space-2);
+  vertical-align: middle;
+  content: '';
+}
+
+.keyBar::before {
+  width: 20px;
+  height: 10px;
+  background: var(--accent-algorithm);
+  border-radius: 0 4px 4px 0;
+}
+
+.keyMark::before {
+  width: 2px;
+  height: 16px;
+  background: var(--text-primary);
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(60px, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.checks h3 {
+  grid-column: 1 / -1;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: normal;
+  color: var(--text-secondary);
+}
+
+/* Bar: what players passed. Line: what their odds promised. */
+.track {
+  position: relative;
+  height: 16px;
+  background: var(--bg-tertiary);
+}
+
+.bar {
+  position: absolute;
+  inset: 3px auto 3px 0;
+  background: var(--accent-algorithm);
+  border-radius: 0 4px 4px 0;
+}
+
+.mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text-primary);
+  box-shadow: 0 0 0 2px var(--bg-tertiary);
+}
+
+.value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.value small {
+  font-size: inherit;
+  color: var(--text-secondary);
+}
+
+/* No room for name, bar and numbers side by side: the bar goes below */
+@media (max-width: 40rem) {
+  .checks {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .track {
+    grid-column: 1 / -1;
+  }
+
+  .value {
+    white-space: normal;
+  }
+}
