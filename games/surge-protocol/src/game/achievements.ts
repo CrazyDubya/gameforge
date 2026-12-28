@@ -35,6 +35,8 @@ export const STATS: Record<string, string> = {
   // Paid back the same day does not count: nobody took a risk
   LOANS_REPAID:
     '(SELECT COUNT(*) FROM courier_loans l WHERE l.character_id = c.id AND l.closed_on > l.taken_on AND l.was_late = 0)',
+  ERRANDS_DONE: "(SELECT COUNT(*) FROM courier_errands e WHERE e.character_id = c.id AND e.status = 'DONE')",
+  DRONES_OWNED: '(SELECT COUNT(*) FROM courier_drones d WHERE d.character_id = c.id AND d.sold_at IS NULL)',
   ACHIEVEMENT_POINTS: `(SELECT COALESCE(SUM(d.points), 0) FROM character_achievements a
     JOIN achievement_definitions d ON d.id = a.achievement_id WHERE a.character_id = c.id)`,
 };

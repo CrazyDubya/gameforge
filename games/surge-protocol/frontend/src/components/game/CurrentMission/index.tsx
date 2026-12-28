@@ -7,6 +7,7 @@ import { Link } from 'wouter-preact';
 import { Badge, Button, Card } from '@components/ui';
 import { useMissionData } from '@/hooks';
 import { activeMission, lastPayout, lastStepResult } from '@/stores/missionStore';
+import { wingman } from '@/stores/droneStore';
 import { toActiveMission } from '@/utils/missions';
 import { ActiveMissionTracker } from '../ActiveMissionTracker';
 import styles from './CurrentMission.module.css';
@@ -23,6 +24,7 @@ export function CurrentMission() {
         steps={active.checkpoints}
         cargoCondition={active.cargoCondition}
         lastResult={lastStepResult.value}
+        helper={wingman.value}
         busy={isBusy}
         onStep={attemptStep}
         onComplete={completeMission}

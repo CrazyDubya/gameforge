@@ -12,6 +12,8 @@
 
 import { nanoid } from 'nanoid';
 import { addCharacterXP, getSkillBonuses, hasPerk } from '../../db';
+import { DEFEAT_DAMAGE, FIGHT_DAMAGE } from '../../game/drones';
+import { getWingman, wearStatement } from '../drones/wingman';
 import { TRACK_ABILITIES } from '../../game/combat/abilities';
 import { giveItemStatements, ledgerStatement } from '../../db/money';
 import {
@@ -118,7 +120,7 @@ function pack(fight: Fight, mission: MissionLink | null, rewards: Rewards | null
 // =============================================================================
 
 async function loadCourier(db: D1Database, characterId: string) {
-  const [character, attributes, skills, bonuses, gear, balance] = await Promise.all([
+  const [character, attributes, skills, bonuses, gear, balance, wingman] = await Promise.all([
     db.prepare('SELECT id, street_name, legal_name, current_health, max_health, current_tier, track_id FROM characters WHERE id = ?')
       .bind(characterId)
       .first<{ id: string; street_name: string | null; legal_name: string; current_health: number; max_health: number; current_tier: number; track_id: string | null }>(),
@@ -148,6 +150,7 @@ async function loadCourier(db: D1Database, characterId: string) {
     }>(),
     db.prepare('SELECT primary_currency_balance AS credits FROM character_finances WHERE character_id = ?')
       .bind(characterId).first<{ credits: number }>(),
+    getWingman(db, characterId),
   ]);
   if (!character) throw new FightError('NOT_FOUND', 'Character not found', 404);
 
@@ -180,7 +183,7 @@ async function loadCourier(db: D1Database, characterId: string) {
       name: character.street_name || character.legal_name,
       hp: character.current_health,
       maxHp: character.max_health,
-      armor: sum('armor_value'),
+      armor: sum('armor_value') + (wingman?.model.armor ?? 0),
       evasion: edge('AGI') - sum('agility_penalty'),
       speed: 3 + (edge('VEL') > 0 ? 1 : 0),
       initiative: edge('VEL'),
@@ -392,6 +395,10 @@ async function save(db: D1Database, row: FightRow, fight: Fight, mission: Missio
   if (fight.outcome && rewards) {
     const health = fight.outcome === 'DEFEAT' ? Math.ceil(fight.player.maxHp * DEFEAT_HEALTH) : fight.player.hp;
     const guard = { sql: won, params: [row.id, version] };
+    const wingman = await getWingman(db, characterId);
+    if (wingman?.model.armor) {
+      batch.push(wearStatement(db, wingman.id, fight.outcome === 'DEFEAT' ? DEFEAT_DAMAGE : FIGHT_DAMAGE, guard));
+    }
     batch.push(
       db.prepare(`UPDATE characters SET current_health = ?, updated_at = datetime('now') WHERE id = ? AND ${won}`)
         .bind(health, characterId, row.id, version),

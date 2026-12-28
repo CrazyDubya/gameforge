@@ -312,3 +312,10 @@
 .actions > * {
   flex: 1;
 }
+
+.helper {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--accent-algorithm);
+  margin: 0 0 var(--space-3);
+}

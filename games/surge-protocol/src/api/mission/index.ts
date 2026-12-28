@@ -32,6 +32,8 @@ import {
   reputationStatement,
   hasPerk,
 } from '../../db';
+import { getWingman, wearStatement } from '../drones/wingman';
+import { CHECK_DAMAGE } from '../../game/drones';
 import { contractBonus, contractNote, getActiveContracts, settleContracts } from '../contracts/contracts';
 import { takeCuts } from '../contracts/loans';
 import { getPayBonus, getReputationTier, parseReputationMap } from '../../game/factions';
@@ -1279,11 +1281,17 @@ async function processSkillCheck(
     checkpoint ? parseCheckpointData(checkpoint).difficulty : params?.difficulty ?? 10
   );
 
+  // The drone that follows only helps with the steps of a mission
+  const wingman = checkpoint ? await getWingman(db, characterId) : null;
+  const droneBonus = wingman?.model.skills?.[checkData.skillCode] ?? 0;
+  const droneHelps = droneBonus > 0 || !!wingman?.model.cushionsCargo;
+  const totalBonus = checkData.totalBonus + droneBonus;
+
   // Roll 2d6 + total bonus vs difficulty
   const roll1 = Math.floor(Math.random() * 6) + 1;
   const roll2 = Math.floor(Math.random() * 6) + 1;
   const rollTotal = roll1 + roll2;
-  const total = rollTotal + checkData.totalBonus;
+  const total = rollTotal + totalBonus;
   const success = total >= difficulty;
 
   // Determine margin of success/failure
@@ -1304,7 +1312,8 @@ async function processSkillCheck(
     checkpointCompleted = await completeCheckpoint(db, instanceId, 'SKILL_CHECK', [skillCode]);
   } else if (checkpoint) {
     // The step can be tried again, but each failure knocks the cargo about
-    cargoDamage = CARGO_DAMAGE_PER_FAILURE;
+    cargoDamage = wingman?.model.cushionsCargo ? CARGO_DAMAGE_PER_FAILURE / 2 : CARGO_DAMAGE_PER_FAILURE;
+    if (wingman && droneHelps) await wearStatement(db, wingman.id, CHECK_DAMAGE).run();
     await db
       .prepare(
         `UPDATE character_missions
@@ -1337,7 +1346,8 @@ async function processSkillCheck(
         : null,
       equipmentBonus: checkData.equipmentBonus,
       conditionPenalty: checkData.conditionPenalty,
-      totalBonus: checkData.totalBonus,
+      drone: wingman && droneHelps ? { name: wingman.name, bonus: droneBonus, damage: passed ? 0 : CHECK_DAMAGE } : null,
+      totalBonus,
       // Final calculation
       total,
       difficulty,

@@ -239,6 +239,9 @@ export function Inventory() {
 
         {/* Quick Actions */}
         <div class={styles.actions}>
+          <Button variant="secondary" fullWidth onClick={() => navigate('/inventory/drones')}>
+            Drones
+          </Button>
           <Button variant="secondary" fullWidth onClick={refresh}>
             Refresh
           </Button>

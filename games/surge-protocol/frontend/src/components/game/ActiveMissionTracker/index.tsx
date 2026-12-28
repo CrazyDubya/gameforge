@@ -9,6 +9,8 @@ export interface ActiveMissionTrackerProps {
   steps: MissionCheckpoint[];
   cargoCondition?: number;
   lastResult?: StepResult | null;
+  /** The drone that came along */
+  helper?: { name: string; help: string } | null;
   busy?: boolean;
   onStep: (step: MissionCheckpoint) => void;
   onComplete: () => void;
@@ -76,9 +78,13 @@ function describeResult({ step, success, details }: StepResult): string {
   const bonus = Number(details?.totalBonus ?? 0);
   const sum = `${roll.join(' + ')} ${bonus < 0 ? '−' : '+'} ${Math.abs(bonus)}`;
   const damage = Number(details?.cargoDamage ?? 0);
+  const drone = details?.drone as { name: string; bonus: number; damage: number } | null | undefined;
+  const help = drone
+    ? drone.damage ? ` ${drone.name} lost ${drone.damage}% condition.` : drone.bonus ? ` ${drone.name} helped.` : ''
+    : '';
   return success
-    ? `Passed: ${step}. Rolled ${sum}.`
-    : `Failed: ${step}. Rolled ${sum}.${damage ? ` The cargo took ${damage}% damage.` : ''} Try again.`;
+    ? `Passed: ${step}. Rolled ${sum}.${help}`
+    : `Failed: ${step}. Rolled ${sum}.${damage ? ` The cargo took ${damage}% damage.` : ''}${help} Try again.`;
 }
 
 export function ActiveMissionTracker({
@@ -86,6 +92,7 @@ export function ActiveMissionTracker({
   steps,
   cargoCondition = 100,
   lastResult,
+  helper,
   busy = false,
   onStep,
   onComplete,
@@ -137,6 +144,8 @@ export function ActiveMissionTracker({
             </div>
           </div>
         </div>
+
+        {helper && <p class={styles.helper}>{helper.name} is with you. {helper.help}.</p>}
 
         <div class={styles.objectives}>
           <span class={styles.objectivesLabel}>

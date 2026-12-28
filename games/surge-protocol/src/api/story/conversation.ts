@@ -160,7 +160,7 @@ async function describeConversation(
 export const getOverview = async (db: D1Database, characterId: string) => describeOverview(await load(db, characterId));
 
 async function findPerson(db: D1Database, characterId: string, code: string) {
-  const person = PEOPLE[code as PersonCode];
+  const person = Object.hasOwn(PEOPLE, code) ? PEOPLE[code as PersonCode] : undefined;
   if (!person) throw new StoryError('NOT_FOUND', 'There is nobody by that name', 404);
   const loaded = await load(db, characterId);
   if (!isKnown(person, loaded.state)) throw new StoryError('NOT_MET', `You do not know them yet. ${person.known!.hint}`);

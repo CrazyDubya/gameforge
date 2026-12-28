@@ -761,9 +761,36 @@ Errors: `NOT_ALLOWED` (with the reason), `ALREADY_SIGNED`, `BAD_AMOUNT`,
 
 ---
 
+## Drones
+
+All need a login with a selected character and work on that character's drones.
+The other routes return `{ note, overview }`: what happened, and what `GET` returns.
+
+| Route | What it does |
+|---|---|
+| `GET /api/drones` | Your drones, today's errands, and the models for sale |
+| `POST /api/drones/buy` | `{ "model": "MAGPIE" }` |
+| `PATCH /api/drones/:id` | `{ "name": "Pixel" }` renames it |
+| `POST /api/drones/:id/follow`, `/stay` | Take it along, or leave it at home. One can follow at a time |
+| `POST /api/drones/:id/repair`, `/sell` | Prices follow from its condition |
+| `POST /api/drones/:id/send` | `{ "errand": "STREET" }` |
+| `POST /api/drones/:id/recall` | Call it back early, for nothing |
+| `POST /api/drones/:id/collect` | Collect what it brought once it is back |
+
+Models, errands and rules are in `src/game/drones.ts`. What an errand brings is
+rolled when the drone leaves and shown when it is collected. The drone that
+follows adds to skill checks, spares cargo or adds armor, and wears down. It
+cannot be changed during a mission or fight.
+
+Errors: `NOT_ALLOWED` (with the reason), `INSUFFICIENT_FUNDS`, `AWAY`, `HOME`,
+`BACK`, `BROKEN`, `NOT_DAMAGED`, `ON_THE_JOB`, `GONE` (409, that errand is taken
+for today), `CHANGED` (409, try again).
+
+---
+
 ## Unfinished sections
 
-`analytics`, `drones`, `procedural`, `settings` and `worldstate`
+`analytics`, `procedural`, `settings` and `worldstate`
 answer 404. Most of their routes take any character's id without a login. They stay off
 until each one is reviewed; the list is `UNFINISHED` in `src/index.ts`. Setting
 `UNFINISHED_API=on` turns them on for tests. Do not set it on a deployed Worker.

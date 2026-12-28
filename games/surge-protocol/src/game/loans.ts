@@ -59,7 +59,8 @@ export const LENDERS = {
 } satisfies Record<string, Lender>;
 
 export type LenderCode = keyof typeof LENDERS;
-export const findLender = (code: string): Lender | undefined => (LENDERS as Record<string, Lender>)[code];
+export const findLender = (code: string): Lender | undefined =>
+  Object.hasOwn(LENDERS, code) ? (LENDERS as Record<string, Lender>)[code] : undefined;
 
 export const MIN_LOAN = 50;
 /** Days won by talking, or by beating the collectors */
