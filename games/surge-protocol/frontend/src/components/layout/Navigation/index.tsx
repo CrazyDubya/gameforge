@@ -3,6 +3,7 @@ import { Link, useLocation } from 'wouter-preact';
 import { loadAchievements, readyCount } from '@/stores/achievementStore';
 import { loadStories, newsCount } from '@/stores/storyStore';
 import { lateLoans, loadDeals } from '@/stores/dealStore';
+import { dronesBack, loadHangar } from '@/stores/droneStore';
 import { activeCharacterId } from '@/stores/authStore';
 import styles from './Navigation.module.css';
 
@@ -13,7 +14,7 @@ const NAV_ITEMS = [
   { path: '/combat', label: 'Combat', icon: '✕', description: 'Fights & first aid' },
   { path: '/algorithm', label: 'Algorithm', icon: '◇', description: 'AI handler' },
   { path: '/character', label: 'Character', icon: '◉', description: 'Stats & augments' },
-  { path: '/inventory', label: 'Inventory', icon: '◫', description: 'Gear & items' },
+  { path: '/inventory', label: 'Inventory', icon: '◫', description: 'Gear & drones' },
   { path: '/market', label: 'Market', icon: '¥', description: 'Shops & loans' },
   { path: '/factions', label: 'Factions', icon: '⬡', description: 'Alliances & rep' },
   { path: '/war', label: 'War', icon: '⚔', description: 'Faction conflicts' },
@@ -27,6 +28,7 @@ export function Navigation() {
     loadAchievements();
     loadStories();
     loadDeals();
+    loadHangar();
   }, [characterId]);
 
   // Pages inside a section, like /factions/:id, belong to it
@@ -53,6 +55,9 @@ export function Navigation() {
                   )}
                   {item.path === '/people' && newsCount.value > 0 && (
                     <span class={styles.count} aria-label={`${newsCount.value} want to talk`}>{newsCount.value}</span>
+                  )}
+                  {item.path === '/inventory' && dronesBack.value > 0 && (
+                    <span class={styles.count} aria-label={`${dronesBack.value} drones back`}>{dronesBack.value}</span>
                   )}
                   {item.path === '/market' && lateLoans.value > 0 && (
                     <span class={`${styles.count} ${styles.alert}`} aria-label={`${lateLoans.value} late`}>{lateLoans.value}</span>

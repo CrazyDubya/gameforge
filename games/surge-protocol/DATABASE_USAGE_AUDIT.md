@@ -66,8 +66,10 @@
 | `character_inventory` | ✅🧪 | `db/queries.ts:539-637` `api/items/index.ts:404,413,524,538,611` | character.test.ts | Full CRUD, equip/unequip |
 | `vehicle_definitions` | 🔲 | - | - | Schema only |
 | `character_vehicles` | 🔲 | - | - | Schema only |
-| `drone_definitions` | 🔲 | - | - | Schema only |
-| `character_drones` | 🔲 | - | - | Schema only |
+| `drone_definitions` | 🔲 | - | - | Schema only; see `courier_drones` |
+| `character_drones` | 🔲 | - | - | Schema only; see `courier_drones` |
+| `courier_drones` | ✅🧪 | `api/drones/drones.ts`, `wingman.ts` | drones.test.ts | Drones a courier has or had |
+| `courier_errands` | ✅🧪 | `api/drones/drones.ts` | drones.test.ts | What drones were sent to do |
 | `consumable_definitions` | 🔲 | - | - | Schema only |
 
 ---
@@ -208,7 +210,7 @@
 ## Implementation Gaps Analysis
 
 ### Completely Unused Systems (Schema Only)
-1. **Vehicles & Drones** - No code for vehicle/drone management
+1. **Drones (old tables)** - Replaced by `courier_drones` and `courier_errands`
 2. **Combat Arenas/Encounters** - Combat runs in-memory, no persistence
 3. **Full Narrative System** - story_arcs, chapters, events unused
 4. **Save System** - No save/load functionality

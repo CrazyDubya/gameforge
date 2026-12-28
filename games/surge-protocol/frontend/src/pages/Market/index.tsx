@@ -344,6 +344,8 @@ const ENTRY_LABELS: Record<string, string> = {
   BLACK_MARKET: 'Black market',
   DEBT_PAYMENT: 'Debt',
   LOAN: 'Loan',
+  REPAIR: 'Repairs',
+  DRONE: 'Drone errand',
   CONTRACT: 'Contract',
 };
 

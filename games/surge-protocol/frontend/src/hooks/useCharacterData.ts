@@ -25,6 +25,7 @@ import {
   characterError,
 } from '@/stores';
 import { loadDeals } from '@/stores/dealStore';
+import { loadHangar } from '@/stores/droneStore';
 import { loadStories } from '@/stores/storyStore';
 import { loadAchievements } from '@/stores/achievementStore';
 import { activeCharacterId } from '@/stores/authStore';
@@ -79,7 +80,7 @@ async function loadStandings(characterId: string): Promise<void> {
   }
 }
 
-/** Reload what a mission changes: XP, tier, rating, money, faction standing, achievements, stories and deals. */
+/** Reload what a mission changes: XP, tier, rating, money, faction standing, achievements, stories, deals and drones. */
 export async function refreshCharacter(characterId: string): Promise<void> {
   await Promise.all([
     loadCharacterRow(characterId),
@@ -88,6 +89,7 @@ export async function refreshCharacter(characterId: string): Promise<void> {
     loadAchievements(),
     loadStories(),
     loadDeals(),
+    loadHangar(),
   ]);
 }
 

@@ -6009,3 +6009,47 @@ INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, cate
 ('ach-contracted', 'CONTRACTED', 'Reliable', 'Fulfil 10 contracts.', 'Money', 'CONTRACTS_DONE', 10, 25, 100, 500, 'The Reliable'),
 ('ach-paid-back', 'PAID_BACK', 'Paid Back', 'Pay back a loan on time.', 'Money', 'LOANS_REPAID', 1, 5, 10, 25, NULL),
 ('ach-good-for-it', 'GOOD_FOR_IT', 'Good for It', 'Pay back 5 loans on time.', 'Money', 'LOANS_REPAID', 5, 20, 50, 250, 'Good for It');
+
+-- ############################################################
+-- DRONES
+-- ############################################################
+
+-- Models, prices and errands are in src/game/drones.ts. claim keeps two
+-- requests from paying for the same thing twice.
+CREATE TABLE IF NOT EXISTS courier_drones (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    name TEXT NOT NULL,
+    condition INTEGER NOT NULL DEFAULT 100 CHECK (condition BETWEEN 0 AND 100),
+    following INTEGER NOT NULL DEFAULT 0, -- BOOLEAN
+    bought_at TEXT NOT NULL,
+    sold_at TEXT,
+    claim TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_courier_drones_character ON courier_drones(character_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_courier_drones_following ON courier_drones(character_id) WHERE following = 1;
+
+CREATE TABLE IF NOT EXISTS courier_errands (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    drone_id TEXT NOT NULL REFERENCES courier_drones(id) ON DELETE CASCADE,
+    errand TEXT NOT NULL,
+    day TEXT NOT NULL, -- it left
+    left_at TEXT NOT NULL,
+    back_at TEXT NOT NULL,
+    credits INTEGER NOT NULL, -- decided when it left
+    damage INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OUT' CHECK (status IN ('OUT', 'DONE', 'RECALLED')),
+    claim TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_courier_errands_out ON courier_errands(drone_id) WHERE status = 'OUT';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_courier_errands_daily ON courier_errands(character_id, day, errand) WHERE errand <> 'STREET';
+CREATE INDEX IF NOT EXISTS idx_courier_errands_character ON courier_errands(character_id, status);
+
+INSERT OR IGNORE INTO enum_transaction_type (value) VALUES ('DRONE');
+
+INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, category, counter_type, counter_target, points, xp_reward, credit_reward, title_reward) VALUES
+('ach-first-flight', 'FIRST_FLIGHT', 'First Flight', 'Collect from a drone errand.', 'Drones', 'ERRANDS_DONE', 1, 5, 10, 25, NULL),
+('ach-air-traffic', 'AIR_TRAFFIC', 'Air Traffic', 'Collect from 25 drone errands.', 'Drones', 'ERRANDS_DONE', 25, 20, 75, 300, 'The Falconer'),
+('ach-flock', 'FLOCK', 'Flock', 'Keep 3 drones at once.', 'Drones', 'DRONES_OWNED', 3, 15, 50, 200, NULL);

@@ -6,6 +6,7 @@
  */
 
 import { getSkillCheckData } from '../../db';
+import { getWingman } from '../drones/wingman';
 import { skillCheckOdds } from '../../game/mechanics/skillCheck';
 
 export interface Checkpoint {
@@ -86,6 +87,7 @@ export async function describeCheckpoints(
   instanceId: string,
   characterId: string
 ) {
+  const wingman = await getWingman(db, characterId);
   return Promise.all(
     (await getCheckpoints(db, instanceId)).map(async (cp) => {
       const data = parseCheckpointData(cp);
@@ -94,7 +96,7 @@ export async function describeCheckpoints(
       if (cp.checkpoint_type === 'SKILL_CHECK' && !cp.is_completed) {
         const check = await getSkillCheckData(db, characterId, String(data.skill));
         if (check) {
-          successChance = skillCheckOdds(check.totalBonus, Number(data.difficulty));
+          successChance = skillCheckOdds(check.totalBonus + (wingman?.model.skills?.[check.skillCode] ?? 0), Number(data.difficulty));
         }
       }
       return { ...cp, checkpoint_data: data, success_chance: successChance };

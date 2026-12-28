@@ -260,6 +260,35 @@ async function deals(page) {
   await page.getByText('Stripes Credit is paid back.').waitFor();
 }
 
+/** Buy two drones, send one away, and take the other along. */
+async function drones(page) {
+  await page.goto(`${UI}/inventory`);
+  await page.getByRole('button', { name: 'Drones' }).click();
+  await shot(page, 'app-drones-shop', 'You have 0 of 2.');
+  for (const model of ['Magpie', 'Pelican']) {
+    await page.getByRole('button', { name: `Buy ${model}` }).click();
+    await page.getByText(`The ${model} is yours`).waitFor();
+  }
+  await page.getByRole('button', { name: 'Send Pelican to Omnideliver overflow' }).click();
+  await page.getByText('Pelican is off').waitFor();
+  await page.getByRole('button', { name: 'Take Magpie along' }).click();
+  await shot(page, 'app-drones', 'With you');
+
+  await page.goto(`${UI}/missions`);
+  await page.getByRole('button', { name: 'Accept' }).last().click();
+  await shot(page, 'app-mission-drone', /^Magpie is with you/);
+  d1('--command', "DELETE FROM character_missions WHERE status = 'IN_PROGRESS'; UPDATE courier_errands SET back_at = '2026-01-01T00:00:00.000Z'");
+
+  const phone = await login(page.context().browser(), MOBILE);
+  await phone.goto(`${UI}/inventory/drones`);
+  await shot(phone, 'mobile-drones', /^Back$/);
+  await phone.context().close();
+
+  await page.goto(`${UI}/inventory/drones`);
+  await page.getByRole('button', { name: 'Collect from Pelican' }).click();
+  await page.getByText(/^Omnideliver overflow: \+/).waitFor();
+}
+
 /** One fight: started on the desktop, picked up on the phone, finished on the desktop. */
 async function combat(browser) {
   const page = await login(browser, DESKTOP);
@@ -271,6 +300,7 @@ async function combat(browser) {
   await shot(page, 'app-achievements-rankings', 'ghost (you)');
   await people(page);
   await deals(page);
+  await drones(page);
   await page.goto(`${UI}/combat`);
   await shot(page, 'app-combat', 'Stripes on Chrome Row');
   await page.getByRole('button', { name: 'Fight', exact: true }).first().click();

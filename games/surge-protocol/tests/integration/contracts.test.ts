@@ -103,7 +103,10 @@ describe('contracts', () => {
     set('current_tier = 2');
     expect(contract(await ghost.call('GET', '/contracts'), 'PICKET_LINE').problem).toContain('Needs 20 standing');
     expect(await sign('PICKET_LINE')).toMatchObject({ status: 400, code: 'NOT_ALLOWED' });
-    expect((await sign('NOPE')).status).toBe(404);
+    for (const code of ['NOPE', 'toString']) {
+      expect((await sign(code)).status, code).toBe(404);
+      expect((await borrow(code, 100)).status, code).toBe(404);
+    }
   });
 
   it('counts real deliveries and pays once', async () => {

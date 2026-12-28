@@ -90,7 +90,8 @@ export const CONTRACTS = {
 } satisfies Record<string, Contract>;
 
 export type ContractCode = keyof typeof CONTRACTS;
-export const findContract = (code: string): Contract | undefined => (CONTRACTS as Record<string, Contract>)[code];
+export const findContract = (code: string): Contract | undefined =>
+  Object.hasOwn(CONTRACTS, code) ? (CONTRACTS as Record<string, Contract>)[code] : undefined;
 
 /** A delivery that succeeded */
 export interface Delivery {

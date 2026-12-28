@@ -242,13 +242,13 @@ wrangler deploy --env staging
 
 ## Unfinished API sections
 
-Five route groups (drones, settings, analytics and others) answer 404 because
+Four route groups (settings, analytics and others) answer 404 because
 most of them do not check who is calling. See "Unfinished sections" in
 [API_ROUTES.md](./API_ROUTES.md) before you turn one on.
 
 ## Database Schema
 
-The whole database (152 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
+The whole database (154 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
 
 - **Character System**: Progression, attributes, rating mechanics
 - **Augmentation**: Cybernetics, humanity tracking

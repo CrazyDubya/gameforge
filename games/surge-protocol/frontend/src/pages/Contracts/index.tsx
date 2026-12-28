@@ -8,7 +8,7 @@ import { Badge, Button, Card, Progress, Skeleton } from '@components/ui';
 import { useDeals, useNow, type DealsState } from '@/hooks';
 import type { Contract, PastContract } from '@/api/contractService';
 import { formatAgo, formatDuration } from '@/utils/time';
-import styles from './Contracts.module.css';
+import styles from '../cards.module.css';
 
 const yen = (n: number) => `¥${n.toLocaleString()}`;
 
