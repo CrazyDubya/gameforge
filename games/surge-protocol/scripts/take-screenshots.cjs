@@ -199,6 +199,36 @@ async function desktop(browser) {
   await page.context().close();
 }
 
+/** The first story, and the race with Jin up to the roll. */
+async function people(page) {
+  const answer = async (text) => {
+    await Promise.all([page.waitForResponse(/\/say$/), page.getByRole('button', { name: text }).click()]);
+  };
+  await page.goto(`${UI}/people/chen`);
+  await shot(page, 'app-people-talk', 'Tell me about the job.');
+  await answer('I just need work.');
+  await page.getByText('New story: First Run').waitFor();
+  d1('--command', "UPDATE characters SET total_deliveries = total_deliveries + 1 WHERE handle = 'ghost'");
+  await page.getByRole('link', { name: '← People' }).click();
+  await page.goto(`${UI}/people`);
+  await shot(page, 'app-people', 'Wants to talk');
+  await page.getByRole('link', { name: 'Talk to Dispatcher Chen' }).click();
+  await page.getByText(/^Story finished: First Run/).waitFor();
+  await page.goto(`${UI}/people/jin`);
+  await answer(/^We'll see about that/);
+  await shot(page, 'app-people-check', /^Driving \d+%$/);
+
+  const phone = await login(page.context().browser(), MOBILE);
+  await phone.goto(`${UI}/people/jin`);
+  await shot(phone, 'mobile-people-talk', /^Driving \d+%$/);
+  await phone.goto(`${UI}/people`);
+  await shot(phone, 'mobile-people', 'Fresh Meat');
+  await phone.context().close();
+
+  await answer(/^Open the throttle/);
+  await shot(page, 'app-people-roll', /^Driving: \d+ against 4/);
+}
+
 /** One fight: started on the desktop, picked up on the phone, finished on the desktop. */
 async function combat(browser) {
   const page = await login(browser, DESKTOP);
@@ -208,6 +238,7 @@ async function combat(browser) {
   await shot(page, 'app-achievements', '✓ Claimed');
   await page.getByRole('link', { name: 'Rankings', exact: true }).click();
   await shot(page, 'app-achievements-rankings', 'ghost (you)');
+  await people(page);
   await page.goto(`${UI}/combat`);
   await shot(page, 'app-combat', 'Stripes on Chrome Row');
   await page.getByRole('button', { name: 'Fight', exact: true }).first().click();

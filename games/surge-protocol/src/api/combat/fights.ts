@@ -11,7 +11,7 @@
  */
 
 import { nanoid } from 'nanoid';
-import { addCharacterXP, getTrackBonuses } from '../../db';
+import { addCharacterXP, getSkillBonuses, hasPerk } from '../../db';
 import { TRACK_ABILITIES } from '../../game/combat/abilities';
 import { giveItemStatements, ledgerStatement } from '../../db/money';
 import {
@@ -133,7 +133,7 @@ async function loadCourier(db: D1Database, characterId: string) {
        JOIN skill_definitions sd ON sd.id = cs.skill_id
        WHERE cs.character_id = ? AND sd.code IN ('MELEE', 'FIREARMS')`
     ).bind(characterId).all<{ code: string; level: number }>(),
-    getTrackBonuses(db, characterId),
+    getSkillBonuses(db, characterId),
     db.prepare(
       `SELECT COALESCE(ci.custom_name, i.name) AS name, w.is_ranged, w.base_damage_flat, w.accuracy_modifier, w.range_short_m,
               w.id AS weapon_id, a.armor_value, a.agility_penalty
@@ -483,12 +483,15 @@ async function cooldowns(db: D1Database, characterId: string): Promise<Map<strin
   ]));
 }
 
-/** What a full patch-up would cost: free up to half health, then 1 credit a point. */
-const patchUpPrice = (hp: number, maxHp: number) => maxHp - Math.max(hp, Math.floor(maxHp * FREE_HEALTH));
+/** What healing a point costs. Dr. Tanaka charges the people she trusts half. */
+const pointPrice = async (db: D1Database, characterId: string) => ((await hasPerk(db, characterId, 'TANAKA')) ? 0.5 : 1);
+
+/** Health after the free part of first aid. */
+const freeHealth = (hp: number, maxHp: number) => Math.max(hp, Math.floor(maxHp * FREE_HEALTH));
 
 /** Everything the fights page shows. */
 export async function getOverview(db: D1Database, characterId: string) {
-  const [courier, active, ready, encounters, record, history, items] = await Promise.all([
+  const [courier, active, ready, encounters, record, history, items, perPoint] = await Promise.all([
     loadCourier(db, characterId),
     activeFight(db, characterId),
     cooldowns(db, characterId),
@@ -506,6 +509,7 @@ export async function getOverview(db: D1Database, characterId: string) {
        WHERE ci.character_id = ? AND ci.ended_at IS NOT NULL ORDER BY ci.ended_at DESC LIMIT 5`
     ).bind(characterId).all(),
     healingItems(db, characterId),
+    pointPrice(db, characterId),
   ]);
 
   return {
@@ -520,7 +524,7 @@ export async function getOverview(db: D1Database, characterId: string) {
       ability: courier.ability ?? null,
       bonus: courier.fighter.bonus,
     },
-    patchUp: { price: courier.hp >= courier.maxHp ? 0 : patchUpPrice(courier.hp, courier.maxHp) },
+    patchUp: { price: courier.hp >= courier.maxHp ? 0 : Math.ceil((courier.maxHp - freeHealth(courier.hp, courier.maxHp)) * perPoint) },
     items,
     encounters: encounters.results.map((e) => ({
       id: e.id,
@@ -543,12 +547,13 @@ export async function getOverview(db: D1Database, characterId: string) {
 /** Heal outside a fight. Heals as far as the courier can pay for. */
 export async function patchUp(db: D1Database, characterId: string) {
   if (await isFighting(db, characterId)) throw new FightError('IN_COMBAT', 'Not in the middle of a fight', 409);
-  const { hp, maxHp, credits } = await loadCourier(db, characterId);
+  const [{ hp, maxHp, credits }, perPoint] = await Promise.all([loadCourier(db, characterId), pointPrice(db, characterId)]);
   if (hp >= maxHp) throw new FightError('NOT_HURT', 'You are already at full health');
 
-  const price = Math.min(credits, patchUpPrice(hp, maxHp));
-  const health = Math.max(hp, Math.floor(maxHp * FREE_HEALTH)) + price;
-  if (health === hp) throw new FightError('INSUFFICIENT_FUNDS', 'First aid is free up to half health. More costs 1 credit a point.');
+  const free = freeHealth(hp, maxHp);
+  const health = Math.min(maxHp, free + Math.floor(Math.max(credits, 0) / perPoint));
+  const price = Math.ceil((health - free) * perPoint);
+  if (health === hp) throw new FightError('INSUFFICIENT_FUNDS', `First aid is free up to half health. More costs ${perPoint} credits a point.`);
 
   // Both only happen if the health is still what the price was based on
   const unchanged = { sql: '(SELECT current_health FROM characters WHERE id = ?) = ?', params: [characterId, hp] };

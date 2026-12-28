@@ -100,7 +100,7 @@ export function MissionCard({
         ) : (
           !!mission.standingBonus && (
             <p class={styles.bonus}>
-              Includes {Math.round(mission.standingBonus * 100)}% extra pay for your standing.
+              Includes {Math.round(mission.standingBonus * 100)}% extra pay for who you know.
             </p>
           )
         )}

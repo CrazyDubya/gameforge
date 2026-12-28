@@ -6,7 +6,7 @@
  */
 
 import { nanoid } from 'nanoid';
-import { getTrackBonuses } from '../../db';
+import { getSkillBonuses } from '../../db';
 import { TRACK_ABILITIES } from '../../game/combat/abilities';
 import {
   ATTRIBUTE_USES, HEALTH_PER_ENDURANCE, skillCap, SPECIALIZATION_TIER, TIER_XP, TRACK_TIER,
@@ -93,7 +93,7 @@ export async function getProgression(db: D1Database, characterId: string) {
     load(db, characterId),
     loadSkills(db, characterId),
     loadAttributes(db, characterId),
-    getTrackBonuses(db, characterId),
+    getSkillBonuses(db, characterId),
     db
       .prepare(
         `SELECT tier_number AS tier, name, skill_points_granted AS skillPoints, attribute_points_granted AS attributePoints

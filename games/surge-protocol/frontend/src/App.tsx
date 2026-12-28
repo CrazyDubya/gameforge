@@ -29,6 +29,7 @@ const Character = lazy(() => import('@pages/Character').then((m) => ({ default: 
 const Inventory = lazy(() => import('@pages/Inventory').then((m) => ({ default: m.Inventory })));
 const Factions = lazy(() => import('@pages/Factions').then((m) => ({ default: m.Factions })));
 const Achievements = lazy(() => import('@pages/Achievements').then((m) => ({ default: m.Achievements })));
+const People = lazy(() => import('@pages/People').then((m) => ({ default: m.People })));
 const Market = lazy(() => import('@pages/Market').then((m) => ({ default: m.Market })));
 const Combat = lazy(() => import('@pages/Combat').then((m) => ({ default: m.Combat })));
 const War = lazy(() => import('@pages/War').then((m) => ({ default: m.War })));
@@ -95,6 +96,9 @@ export function App() {
           </Route>
           <Route path="/achievements/:tab?">
             {() => <ProtectedPage component={Achievements} />}
+          </Route>
+          <Route path="/people/:code?">
+            {() => <ProtectedPage component={People} />}
           </Route>
           <Route path="/factions/:id?">
             {() => <ProtectedPage component={Factions} />}

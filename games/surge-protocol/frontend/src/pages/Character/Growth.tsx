@@ -86,7 +86,7 @@ export function SkillsTab({ state }: Props) {
                   <span class={styles.value}>{s.level}</span>
                   <div class={styles.text}>
                     <strong>{s.name}</strong>
-                    {s.bonus > 0 && <Badge size="xs" variant="algorithm">+{s.bonus} from your track</Badge>}
+                    {s.bonus > 0 && <Badge size="xs" variant="algorithm">+{s.bonus} bonus</Badge>}
                     <p class={styles.muted}>
                       {s.description} {s.attribute && `Uses ${s.attribute}.`}
                     </p>

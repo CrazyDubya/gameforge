@@ -19,6 +19,7 @@ import type {
   ReputationTier,
 } from './types';
 import type { Guard } from './money';
+import { PEOPLE, type PersonCode } from '../game/story';
 import { TIER_XP, tierForXp } from '../game/progression';
 import { getReputationTier, MAX_REPUTATION, MIN_REPUTATION, tierSql } from '../game/factions';
 
@@ -853,21 +854,26 @@ export interface SkillCheckData {
   totalBonus: number;
 }
 
-/**
- * Get all data needed for a skill check.
- * Includes skill level, attribute modifier, equipment bonuses, and condition penalties.
- */
-/** Skill bonuses from the character's track and specialization, by skill code. */
-export async function getTrackBonuses(db: D1Database, characterId: string): Promise<Record<string, number>> {
+/** Whether someone thinks enough of the character to help out (see `perk` in src/game/story). */
+export async function hasPerk(db: D1Database, characterId: string, person: PersonCode): Promise<boolean> {
   const row = await db
+    .prepare('SELECT standing FROM character_people WHERE character_id = ? AND person = ?')
+    .bind(characterId, person)
+    .first<{ standing: number }>();
+  return (row?.standing ?? 0) >= PEOPLE[person].perk.standing;
+}
+
+/** Skill bonuses from the character's track, specialization and friends, by skill code. */
+export async function getSkillBonuses(db: D1Database, characterId: string): Promise<Record<string, number>> {
+  const [jin, row] = await Promise.all([hasPerk(db, characterId, 'JIN'), db
     .prepare(
       `SELECT t.skill_bonuses AS track, s.skill_bonuses AS specialization FROM characters c
        LEFT JOIN tracks t ON t.id = c.track_id LEFT JOIN specializations s ON s.id = c.specialization_id
        WHERE c.id = ?`
     )
     .bind(characterId)
-    .first<{ track: string | null; specialization: string | null }>();
-  const total: Record<string, number> = {};
+    .first<{ track: string | null; specialization: string | null }>()]);
+  const total: Record<string, number> = jin ? { DRIVING: 1 } : {};
   for (const json of [row?.track, row?.specialization]) {
     for (const [skill, amount] of Object.entries(JSON.parse(json ?? '{}') as Record<string, number>)) {
       total[skill] = (total[skill] ?? 0) + amount;
@@ -876,6 +882,10 @@ export async function getTrackBonuses(db: D1Database, characterId: string): Prom
   return total;
 }
 
+/**
+ * Get all data needed for a skill check.
+ * Includes skill level, attribute modifier, equipment bonuses, and condition penalties.
+ */
 export async function getSkillCheckData(
   db: D1Database,
   characterId: string,
@@ -987,7 +997,7 @@ export async function getSkillCheckData(
   const conditionPenalty = 0;
 
   // Calculate total bonus
-  const trackBonus = (await getTrackBonuses(db, characterId))[skillCode] ?? 0;
+  const trackBonus = (await getSkillBonuses(db, characterId))[skillCode] ?? 0;
   const totalBonus = skillLevel + trackBonus + attrModifier + equipmentBonus - conditionPenalty;
 
   return {

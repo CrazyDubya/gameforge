@@ -5909,3 +5909,51 @@ INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, cate
 ('ach-revered', 'REVERED', 'One of Theirs', 'Reach 90 standing with a faction.', 'City', 'BEST_STANDING', 90, 40, 150, 1000, 'One of Theirs'),
 ('ach-picked-a-side', 'PICKED_A_SIDE', 'Picked a Side', 'Score 100 points in faction wars.', 'City', 'WAR_POINTS', 100, 10, 25, 100, NULL),
 ('ach-war-hero', 'WAR_HERO', 'Wartime Courier', 'Score 1,000 points in faction wars.', 'City', 'WAR_POINTS', 1000, 30, 100, 600, 'Wartime Courier');
+
+-- ############################################################
+-- PEOPLE AND STORIES
+-- ############################################################
+
+-- What people say and which stories they have is in src/game/story/. These
+-- tables hold what happened between them and each courier.
+
+-- One conversation per person. node is where it stands, or NULL when nobody is
+-- talking; lines is what was said last. turn and claim keep two requests from
+-- answering the same line.
+CREATE TABLE IF NOT EXISTS character_people (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    person TEXT NOT NULL,
+    standing INTEGER NOT NULL DEFAULT 0,
+    times_talked INTEGER NOT NULL DEFAULT 0,
+    last_talked_on TEXT,
+    node TEXT,
+    lines TEXT NOT NULL DEFAULT '[]', -- JSON
+    turn INTEGER NOT NULL DEFAULT 0,
+    claim TEXT,
+    PRIMARY KEY (character_id, person)
+);
+
+-- What a courier did or heard. set_on is the day, for what can be done once a day.
+CREATE TABLE IF NOT EXISTS character_flags (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    flag TEXT NOT NULL,
+    set_on TEXT NOT NULL DEFAULT (date('now')),
+    PRIMARY KEY (character_id, flag)
+);
+
+-- start_* is what the courier had delivered when the story started
+CREATE TABLE IF NOT EXISTS character_stories (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    story TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DONE', 'FAILED')),
+    start_deliveries INTEGER NOT NULL,
+    start_perfect INTEGER NOT NULL,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    ended_at TEXT,
+    PRIMARY KEY (character_id, story)
+);
+
+INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, category, counter_type, counter_target, points, xp_reward, credit_reward, title_reward) VALUES
+('ach-kept-word', 'KEPT_WORD', 'Good for Your Word', 'Finish a story.', 'City', 'STORIES_DONE', 1, 5, 10, 25, NULL),
+('ach-known-face', 'KNOWN_FACE', 'A Known Face', 'Finish 4 stories.', 'City', 'STORIES_DONE', 4, 25, 75, 400, 'A Known Face'),
+('ach-family', 'FAMILY', 'Chosen Family', 'Reach 81 standing with someone.', 'City', 'CLOSEST_PERSON', 81, 25, 100, 400, NULL);

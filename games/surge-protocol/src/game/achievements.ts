@@ -28,6 +28,9 @@ export const STATS: Record<string, string> = {
   BEST_STANDING:
     '(SELECT MAX(0, COALESCE(MAX(r.current_value), 0)) FROM character_reputations r WHERE r.character_id = c.id)',
   WAR_POINTS: '(SELECT COALESCE(SUM(w.points), 0) FROM war_contributions w WHERE w.character_id = c.id)',
+  STORIES_DONE: "(SELECT COUNT(*) FROM character_stories s WHERE s.character_id = c.id AND s.status = 'DONE')",
+  CLOSEST_PERSON:
+    '(SELECT MAX(0, COALESCE(MAX(p.standing), 0)) FROM character_people p WHERE p.character_id = c.id)',
   ACHIEVEMENT_POINTS: `(SELECT COALESCE(SUM(d.points), 0) FROM character_achievements a
     JOIN achievement_definitions d ON d.id = a.achievement_id WHERE a.character_id = c.id)`,
 };

@@ -705,11 +705,36 @@ Errors: `NOT_REACHED`, `ALREADY_CLAIMED`, `NOT_EARNED`.
 
 ---
 
+## People and stories
+
+All need a login with a selected character and work on that character.
+
+| Route | What it does |
+|---|---|
+| `GET /api/story` | The people you know (standing, stage, perk, whether they have news), how to meet the others, and your stories |
+| `POST /api/story/:person/talk` | Start a conversation, or pick up the one you left |
+| `POST /api/story/:person/say` | `{ "turn": 3, "option": 0 }` answers; an option can need a roll or cost credits |
+
+`person` is `CHEN`, `JIN` or `TANAKA`. The two POST routes return `conversation`
+(`turn`, `lines`, `options`; no options means it is over), `events` and the new
+`overview`. `/say` also returns the `roll`.
+
+The writing and the rules are in `src/game/story/`: `people/*.ts` for what people
+say, `stories.ts` for the stories. The step counts come from the game's own
+records, and rewards are paid once, through the ledger. At 51 standing each
+person helps you: Chen adds 5% to delivery pay, Jin adds 1 to Driving, Dr. Tanaka
+halves the price of first aid. `seed_data/dialogue_trees` holds the first draft
+of the writing; the game does not read it.
+
+Errors: `NOT_MET`, `MOVED_ON` (409, the line was already answered),
+`NOT_AN_OPTION`, `INSUFFICIENT_FUNDS`.
+
+---
+
 ## Unfinished sections
 
-`analytics`, `contracts`, `dialogue`, `drones`,
-`npcs`, `procedural`, `settings`, `story` and `worldstate` answer
-404. Most of their routes take any character's id without a login. They stay off
+`analytics`, `contracts`, `drones`, `procedural`, `settings` and `worldstate`
+answer 404. Most of their routes take any character's id without a login. They stay off
 until each one is reviewed; the list is `UNFINISHED` in `src/index.ts`. Setting
 `UNFINISHED_API=on` turns them on for tests. Do not set it on a deployed Worker.
 

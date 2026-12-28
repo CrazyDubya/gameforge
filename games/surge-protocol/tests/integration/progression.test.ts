@@ -122,12 +122,12 @@ describe('training', () => {
     expect(me().max_health).toBe(110);
   });
 
-  it('refuses what nothing uses and what does not exist', async () => {
+  it('refuses what does not exist, and trains what conversations use', async () => {
     setTier(5);
-    expect((await train('attributes', 'EMP')).code).toBe('NO_USE');
+    expect((await train('attributes', 'EMP')).status).toBe(200);
     expect((await train('attributes', 'XYZ')).status).toBe(404);
     expect((await train('skills', 'XYZ')).status).toBe(404);
-    expect((await progress()).points).toEqual({ skill: 10, attribute: 6 });
+    expect((await progress()).points).toEqual({ skill: 10, attribute: 5 });
   });
 });
 
