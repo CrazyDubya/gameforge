@@ -1,5 +1,5 @@
 /**
- * Market Page - Shops, selling gear, and the ledger
+ * Market Page - Shops, selling gear, loans, and the ledger
  */
 
 import { useState } from 'preact/hooks';
@@ -8,11 +8,13 @@ import { Badge, Button, Card, Skeleton } from '@components/ui';
 import { useMarket, useNow } from '@/hooks';
 import type { Ledger, Market as MarketData, OwnedItem, Shop, ShopItem, StockItem } from '@/api/economyService';
 import { formatAgo, formatDuration } from '@/utils/time';
+import { Loans } from './Loans';
 import styles from './Market.module.css';
 
 const TABS = [
   { id: 'shops', href: '/market', label: 'Shops' },
   { id: 'sell', href: '/market/sell', label: 'Sell' },
+  { id: 'loans', href: '/market/loans', label: 'Loans' },
   { id: 'ledger', href: '/market/ledger', label: 'Ledger' },
 ];
 
@@ -63,6 +65,7 @@ export function Market() {
 
       {tab === 'shops' && <Shops market={market} busy={isBusy} onBuy={buy} onHaggle={haggle} />}
       {tab === 'sell' && <Sell market={market} busy={isBusy} onSell={sell} />}
+      {tab === 'loans' && <Loans onChange={load} />}
       {tab === 'ledger' && <LedgerView ledger={ledger} busy={isBusy} onOlder={loadOlder} />}
     </div>
   );
@@ -339,6 +342,9 @@ const ENTRY_LABELS: Record<string, string> = {
   SALE: 'Sold',
   MEDICAL: 'Medical',
   BLACK_MARKET: 'Black market',
+  DEBT_PAYMENT: 'Debt',
+  LOAN: 'Loan',
+  CONTRACT: 'Contract',
 };
 
 function LedgerView({ ledger, busy, onOlder }: { ledger: Ledger; busy: boolean; onOlder: () => void }) {

@@ -117,6 +117,10 @@
   border-radius: var(--radius-sm);
 }
 
+.count.alert {
+  background: var(--accent-danger);
+}
+
 .description {
   font-family: var(--font-mono);
   font-size: var(--text-xs);

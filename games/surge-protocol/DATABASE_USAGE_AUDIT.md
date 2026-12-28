@@ -101,9 +101,11 @@
 | `character_finances` | ✅ | `api/economy/index.ts:167,278,301,531,563,576,718` `api/story/conversation.ts` | - | Balance operations |
 | `financial_transactions` | ✅ | `api/economy/index.ts:309,601,731` | - | Transaction logging |
 | `vendor_inventories` | ⚠️ | `api/economy/index.ts:500,646,774` | - | Read-only |
-| `contract_definitions` | 🔲 | - | - | Schema only |
-| `character_contracts` | 🔲 | - | - | Schema only |
-| `debts` | 🔲 | - | - | Schema only |
+| `contract_definitions` | 🔲 | - | - | Schema only; see `courier_contracts` and `courier_loans` |
+| `character_contracts` | 🔲 | - | - | Schema only; see `courier_contracts` and `courier_loans` |
+| `debts` | 🔲 | - | - | Schema only; see `courier_contracts` and `courier_loans` |
+| `courier_contracts` | ✅🧪 | `api/contracts/contracts.ts` | contracts.test.ts | Signed and settled contracts |
+| `courier_loans` | ✅🧪 | `api/contracts/loans.ts` | contracts.test.ts | Loans and what was paid |
 | `black_market_contacts` | 🔲 | - | - | Schema only |
 | `black_market_inventories` | 🔲 | - | - | Schema only |
 | `black_market_transactions` | 🔲 | - | - | Schema only |

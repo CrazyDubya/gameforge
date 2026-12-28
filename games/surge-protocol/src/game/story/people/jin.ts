@@ -153,6 +153,23 @@ const nodes: Record<string, Node> = {
   'enemy.threaten': {
     text: '[enhanced legs tense, ready to run or fight] You really want to go there? Fine. This stops being professional.',
   },
+  'loan.1': {
+    text: "[catches your arm] Yo, hold up. I heard you took a corpo loan.",
+    next: 'loan.2',
+  },
+  'loan.2': {
+    text: "Don't do what I did. It looks good at first. Easy credits, a nice voice on the phone. But miss one date and they sit on your pay. [bitter] You work twice as hard just to stay where you are.",
+    options: [
+      { text: "Thanks for the warning. I'll be careful.", standing: 5, next: 'loan.thanks' },
+      { text: 'I need the edge to compete.', next: 'loan.need' },
+    ],
+  },
+  'loan.thanks': {
+    text: '[relieved] Good. Pay it early, then buy your chrome outright, even if it takes longer. Your future self will thank you.',
+  },
+  'loan.need': {
+    text: "[sighs] That's what I told myself. Just... read the fine print. Every word. And if it sounds too good, it's a trap.",
+  },
   'debt.1': {
     text: "[finds you in private, different from usual] Hey. I... I need to talk. In person. It's urgent.",
     next: 'debt.2',
@@ -524,6 +541,8 @@ export const jin: Person = {
       priority: 70,
       once: true,
     },
+    // Set when a courier borrows from a corporation (src/api/contracts/loans.ts)
+    { id: 'loan', start: 'loan.1', when: { flags: ['JIN_ALLY', 'CORPO_LOAN'] }, priority: 65, once: true },
     { id: 'lost', start: 'lost.1', when: { flags: ['JIN_CHROME_REPOSSESSED'] }, priority: 60, once: true },
     {
       id: 'gathering',

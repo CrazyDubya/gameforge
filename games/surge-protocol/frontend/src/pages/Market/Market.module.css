@@ -279,3 +279,90 @@
     max-width: none;
   }
 }
+
+/* Loans */
+
+.loans {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.lenders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-3);
+}
+
+.loan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.loanLate {
+  border-color: var(--accent-danger);
+}
+
+.loanLocked {
+  background: transparent;
+  border-style: dashed;
+}
+
+.loanHead,
+.loanActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.loanHead {
+  justify-content: space-between;
+}
+
+.terms {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.terms dd {
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.amount {
+  box-sizing: border-box;
+  width: 7.5rem;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.amount:focus-visible {
+  outline: 2px solid var(--accent-algorithm);
+  outline-offset: 1px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

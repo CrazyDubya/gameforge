@@ -5,6 +5,7 @@
  */
 
 import { useState, useMemo } from 'preact/hooks';
+import { Link } from 'wouter-preact';
 import type { Mission, MissionType, MissionDifficulty } from '@/types';
 import { Card, Badge, Skeleton } from '@components/ui';
 import {
@@ -20,6 +21,7 @@ import {
   canAcceptNew,
   missionError,
 } from '@/stores/missionStore';
+import { activeContracts } from '@/stores/dealStore';
 import { toMission } from '@/utils/missions';
 import styles from './Missions.module.css';
 
@@ -180,6 +182,9 @@ export function Missions() {
               </Badge>
             )}
           </div>
+          <Link href="/missions/contracts" class={styles.contractsLink}>
+            Contracts{activeContracts.value > 0 && ` (${activeContracts.value} signed)`} →
+          </Link>
           <button class={styles.refreshButton} onClick={refresh} disabled={isLoading}>
             {isLoading ? 'Loading...' : 'Refresh'}
           </button>

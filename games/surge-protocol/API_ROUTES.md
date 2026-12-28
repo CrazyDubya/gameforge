@@ -731,9 +731,39 @@ Errors: `NOT_MET`, `MOVED_ON` (409, the line was already answered),
 
 ---
 
+## Contracts and loans
+
+All need a login with a selected character and work on that character. The POST
+routes return `{ note, overview }`: what happened, and what `GET` returns.
+
+| Route | What it does |
+|---|---|
+| `GET /api/contracts` | Contracts on offer, signed and settled; your loans; who lends, how much and on what terms |
+| `POST /api/contracts/:code/sign` | Sign a contract. Two can run at a time |
+| `POST /api/contracts/:code/quit` | Leave one for its penalty |
+| `POST /api/contracts/loans` | `{ "lender": "TIGERS", "amount": 200 }` borrows |
+| `POST /api/contracts/loans/:id/pay` | `{ "amount": 100 }` pays all or part of a loan |
+| `POST /api/contracts/loans/:id/ask` | Roll Reason for three more days, once, before it is late |
+| `POST /api/contracts/loans/:id/face` | Fight the collectors of a late loan; returns the fight |
+
+The terms are in `src/game/contracts.ts` and `src/game/loans.ts`. A contract
+counts the deliveries the game recorded between signing and the end date, and is
+settled when a mission ends or someone looks. What a loan costs follows from its
+dates (UTC days): a fixed fee, then a charge for each late day that stops at the
+amount borrowed. While a loan is late the lender takes a share of each
+delivery's pay and nobody else lends. `POST /api/missions/:id/complete` lists
+both in `deals`, and `GET /api/missions/available` says in `contract_note` what a
+job does to a signed contract.
+
+Errors: `NOT_ALLOWED` (with the reason), `ALREADY_SIGNED`, `BAD_AMOUNT`,
+`INSUFFICIENT_FUNDS`, `ALREADY_ASKED`, `TOO_LATE`, `NOBODY_WAITS`, `CHANGED`
+(409, try again).
+
+---
+
 ## Unfinished sections
 
-`analytics`, `contracts`, `drones`, `procedural`, `settings` and `worldstate`
+`analytics`, `drones`, `procedural`, `settings` and `worldstate`
 answer 404. Most of their routes take any character's id without a login. They stay off
 until each one is reviewed; the list is `UNFINISHED` in `src/index.ts`. Setting
 `UNFINISHED_API=on` turns them on for tests. Do not set it on a deployed Worker.

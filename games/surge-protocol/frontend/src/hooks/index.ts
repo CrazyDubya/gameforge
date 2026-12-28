@@ -14,6 +14,7 @@ export { useWorldClock } from './useWorldClock';
 export { useFights } from './useFights';
 export { useAchievements, useRankings } from './useAchievements';
 export { useConversation, type Said } from './useConversation';
+export { useDeals, type DealsState } from './useDeals';
 export { useMarket } from './useMarket';
 export { useProgression, type ProgressionState } from './useProgression';
 

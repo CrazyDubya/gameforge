@@ -24,6 +24,7 @@ import {
   isLoadingStats,
   characterError,
 } from '@/stores';
+import { loadDeals } from '@/stores/dealStore';
 import { loadStories } from '@/stores/storyStore';
 import { loadAchievements } from '@/stores/achievementStore';
 import { activeCharacterId } from '@/stores/authStore';
@@ -78,7 +79,7 @@ async function loadStandings(characterId: string): Promise<void> {
   }
 }
 
-/** Reload what a mission changes: XP, tier, rating, money, faction standing, achievements and stories. */
+/** Reload what a mission changes: XP, tier, rating, money, faction standing, achievements, stories and deals. */
 export async function refreshCharacter(characterId: string): Promise<void> {
   await Promise.all([
     loadCharacterRow(characterId),
@@ -86,6 +87,7 @@ export async function refreshCharacter(characterId: string): Promise<void> {
     loadStandings(characterId),
     loadAchievements(),
     loadStories(),
+    loadDeals(),
   ]);
 }
 

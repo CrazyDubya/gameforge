@@ -301,6 +301,14 @@ export async function startStreetFight(db: D1Database, characterId: string, enco
   return openFight(db, characterId, encounter, null);
 }
 
+/** Meet the people a lender sends. The caller checks that they are waiting. */
+export async function startCollectionFight(db: D1Database, characterId: string, encounterId: string) {
+  const encounter = await db
+    .prepare('SELECT * FROM combat_encounters WHERE id = ?').bind(encounterId).first<EncounterRow>();
+  if (!encounter) throw new Error(`A lender names an unknown encounter: ${encounterId}`);
+  return openFight(db, characterId, encounter, null);
+}
+
 /** Start the fight a mission step asks for, or return to it if it is still going. */
 export async function startMissionFight(db: D1Database, characterId: string, encounterId: string, mission: MissionLink) {
   const open = await activeFight(db, characterId);

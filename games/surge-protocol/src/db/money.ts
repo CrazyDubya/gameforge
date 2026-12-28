@@ -10,7 +10,7 @@ export interface Guard {
   params: Array<string | number>;
 }
 
-export type TransactionType = 'DELIVERY_PAYMENT' | 'MISSION_REWARD' | 'PURCHASE' | 'SALE' | 'MEDICAL' | 'DEBT_PAYMENT' | 'BLACK_MARKET';
+export type TransactionType = 'DELIVERY_PAYMENT' | 'MISSION_REWARD' | 'PURCHASE' | 'SALE' | 'MEDICAL' | 'DEBT_PAYMENT' | 'BLACK_MARKET' | 'LOAN' | 'CONTRACT';
 
 /** Write a line in the character's ledger. Put it after the balance changed. */
 export function ledgerStatement(
@@ -29,6 +29,34 @@ export function ledgerStatement(
       nanoid(), entry.characterId, entry.type, Math.abs(entry.change), entry.change > 0 ? 1 : 0,
       entry.characterId, entry.description, entry.missionId ?? null, ...(guard?.params ?? [])
     );
+}
+
+/**
+ * Change the balance and write it in the ledger. The caller checks that there
+ * is enough. Borrowed money does not count as earned.
+ */
+export function moneyStatements(
+  db: D1Database,
+  entry: { characterId: string; type: TransactionType; change: number; description: string },
+  guard: Guard
+): D1PreparedStatement[] {
+  const { characterId, change } = entry;
+  if (change === 0) return [];
+  const earned = entry.type === 'LOAN' ? 0 : Math.max(change, 0);
+  return [
+    db
+      .prepare(
+        `INSERT INTO character_finances (id, character_id, primary_currency_balance, total_earned_career, total_spent_career)
+         SELECT ?, ?, ?, ?, ? WHERE ${guard.sql}
+         ON CONFLICT(character_id) DO UPDATE SET
+           primary_currency_balance = primary_currency_balance + excluded.primary_currency_balance,
+           total_earned_career = total_earned_career + excluded.total_earned_career,
+           total_spent_career = total_spent_career + excluded.total_spent_career,
+           updated_at = datetime('now')`
+      )
+      .bind(nanoid(), characterId, change, earned, Math.max(-change, 0), ...guard.params),
+    ledgerStatement(db, entry, guard),
+  ];
 }
 
 /**

@@ -229,6 +229,37 @@ async function people(page) {
   await shot(page, 'app-people-roll', /^Driving: \d+ against 4/);
 }
 
+/** Sign a contract, borrow, and end up late. */
+async function deals(page) {
+  await page.goto(`${UI}/missions`);
+  await page.getByRole('link', { name: /^Contracts/ }).click();
+  await page.getByRole('button', { name: 'Sign Picket Line' }).click();
+  await page.getByText(/^Signed “Picket Line”/).waitFor();
+  await shot(page, 'app-contracts', '0 / 6');
+  await page.getByRole('link', { name: '← Mission board' }).click();
+  await shot(page, 'app-missions-contract', 'Breaks your contract “Picket Line”.');
+
+  await page.goto(`${UI}/market/loans`);
+  await page.getByLabel('How much to borrow from Stripes Credit').fill('400');
+  await page.getByText('You pay back ¥500.').waitFor();
+  await page.getByRole('button', { name: 'Borrow from Stripes Credit' }).click();
+  await shot(page, 'app-market-loans', 'You owe Stripes Credit ¥500');
+  d1('--command', "UPDATE courier_loans SET taken_on = date('now', '-6 days'), due_on = date('now', '-2 days')");
+  await page.reload();
+  await shot(page, 'app-market-loans-late', 'Face the Tiger collectors');
+
+  const phone = await login(page.context().browser(), MOBILE);
+  await phone.goto(`${UI}/missions/contracts`);
+  await shot(phone, 'mobile-contracts', '0 / 6');
+  await phone.goto(`${UI}/market/loans`);
+  await shot(phone, 'mobile-market-loans', 'Face the Tiger collectors');
+  await phone.context().close();
+
+  // Pay it off, so the rest of the run is not about debts
+  await page.getByRole('button', { name: 'Pay it off' }).click();
+  await page.getByText('Stripes Credit is paid back.').waitFor();
+}
+
 /** One fight: started on the desktop, picked up on the phone, finished on the desktop. */
 async function combat(browser) {
   const page = await login(browser, DESKTOP);
@@ -239,6 +270,7 @@ async function combat(browser) {
   await page.getByRole('link', { name: 'Rankings', exact: true }).click();
   await shot(page, 'app-achievements-rankings', 'ghost (you)');
   await people(page);
+  await deals(page);
   await page.goto(`${UI}/combat`);
   await shot(page, 'app-combat', 'Stripes on Chrome Row');
   await page.getByRole('button', { name: 'Fight', exact: true }).first().click();
