@@ -85,6 +85,10 @@ export interface Mission {
   standingBonus?: number;
   contractNote?: { good: boolean; text: string };
   lockedReason?: string;
+  /** Only there today */
+  daily?: boolean;
+  /** Item the client adds when nothing is damaged */
+  extra?: string;
   origin?: Location;
   destination?: Location;
 }

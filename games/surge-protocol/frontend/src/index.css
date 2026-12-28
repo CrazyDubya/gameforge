@@ -77,7 +77,24 @@ input, button, textarea, select {
   font: inherit;
 }
 
-/* Reduce motion for users who prefer it */
+/* Text size, from the settings page. Everything is sized in rem. */
+html[data-text-size='large'] {
+  font-size: 18px;
+}
+
+html[data-text-size='larger'] {
+  font-size: 20px;
+}
+
+/* Reduce motion, from the settings page or the device */
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

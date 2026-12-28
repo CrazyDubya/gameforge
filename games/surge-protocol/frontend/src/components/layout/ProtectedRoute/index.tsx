@@ -25,26 +25,30 @@ export function ProtectedRoute({
   requireCharacter = true,
 }: ProtectedRouteProps) {
   const [, setLocation] = useLocation();
+  // Read here, so signing out or an expired session leads to the login page
+  const isWaiting = isLoading.value;
+  const isSignedIn = isAuthenticated.value;
+  const isPlaying = hasCharacter.value;
 
   useEffect(() => {
     // Wait for any loading to complete
-    if (isLoading.value) return;
+    if (isWaiting) return;
 
     // Check authentication
-    if (!isAuthenticated.value) {
+    if (!isSignedIn) {
       setLocation('/login');
       return;
     }
 
     // Check character requirement
-    if (requireCharacter && !hasCharacter.value) {
+    if (requireCharacter && !isPlaying) {
       setLocation('/select-character');
       return;
     }
-  }, [setLocation, requireCharacter]);
+  }, [setLocation, requireCharacter, isWaiting, isSignedIn, isPlaying]);
 
   // Show loading state
-  if (isLoading.value) {
+  if (isWaiting) {
     return (
       <div style={{ padding: 'var(--space-8)' }}>
         <Skeleton variant="card" />
@@ -53,12 +57,12 @@ export function ProtectedRoute({
   }
 
   // Don't render if not authenticated
-  if (!isAuthenticated.value) {
+  if (!isSignedIn) {
     return null;
   }
 
   // Don't render if character required but not selected
-  if (requireCharacter && !hasCharacter.value) {
+  if (requireCharacter && !isPlaying) {
     return null;
   }
 

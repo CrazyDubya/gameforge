@@ -6053,3 +6053,24 @@ INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, cate
 ('ach-first-flight', 'FIRST_FLIGHT', 'First Flight', 'Collect from a drone errand.', 'Drones', 'ERRANDS_DONE', 1, 5, 10, 25, NULL),
 ('ach-air-traffic', 'AIR_TRAFFIC', 'Air Traffic', 'Collect from 25 drone errands.', 'Drones', 'ERRANDS_DONE', 25, 20, 75, 300, 'The Falconer'),
 ('ach-flock', 'FLOCK', 'Flock', 'Keep 3 drones at once.', 'Drones', 'DRONES_OWNED', 3, 15, 50, 200, NULL);
+
+-- ############################################################
+-- DAILY JOBS, WEATHER AND ACCOUNT SETTINGS
+-- ############################################################
+
+-- Daily jobs are rows in mission_definitions with is_procedural = 1. They are
+-- made from src/game/jobs.ts when somebody first asks for them.
+CREATE INDEX IF NOT EXISTS idx_char_missions_definition ON character_missions(mission_definition_id, character_id);
+
+CREATE TABLE IF NOT EXISTS account_settings (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    settings TEXT NOT NULL DEFAULT '{}', -- JSON, see src/api/settings
+    signed_out_at INTEGER, -- refresh tokens from before this second are refused
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, category, counter_type, counter_target, points, xp_reward, credit_reward, title_reward) VALUES
+('ach-day-labour', 'DAY_LABOUR', 'Day Labour', 'Deliver a daily job.', 'Deliveries', 'DAILY_JOBS', 1, 5, 10, 25, NULL),
+('ach-old-faithful', 'OLD_FAITHFUL', 'Old Faithful', 'Deliver 25 daily jobs.', 'Deliveries', 'DAILY_JOBS', 25, 25, 75, 400, 'Old Faithful'),
+('ach-neither-rain', 'NEITHER_RAIN', 'Neither Rain', 'Deliver in a storm or in acid rain.', 'Deliveries', 'FOUL_WEATHER', 1, 5, 10, 25, NULL),
+('ach-stormcrow', 'STORMCROW', 'Stormcrow', 'Deliver 10 times in a storm or in acid rain.', 'Deliveries', 'FOUL_WEATHER', 10, 25, 75, 400, 'The Stormcrow');

@@ -49,8 +49,9 @@ async function shot(page, name, expected) {
   await page.waitForTimeout(600); // let transitions settle
   await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
   const extra = (await page.evaluate(() => document.documentElement.scrollWidth)) - page.viewportSize().width;
+  if (extra > 0) ok = false;
   results.push({ name, ok });
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: did not show ${expected}`}${extra > 0 ? ` (${extra}px too wide)` : ''}`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : extra > 0 ? `: ${extra}px too wide` : `: did not show ${expected}`}`);
 }
 
 /** Report failed API calls and page errors as they happen. */
@@ -106,7 +107,7 @@ async function signUp(browser) {
   await page.getByRole('button', { name: 'Next' }).click();
   await shot(page, 'app-character-create-3-confirm', 'Review your character');
   await page.getByRole('button', { name: 'Create Character' }).click();
-  await shot(page, 'app-dashboard-new-courier', 'Hollows Clinic');
+  await shot(page, 'app-dashboard-new-courier', 'Today only');
 
   await firstDelivery(page);
   d1('--file', path.join('scripts', 'screenshot-fixtures.sql'));
@@ -148,9 +149,9 @@ async function desktop(browser) {
   const page = await login(browser, DESKTOP);
   const tab = (name) => page.locator('main, #app').getByRole('button', { name }).first().click();
 
-  await shot(page, 'app-dashboard', 'Parts for the Body Shop');
+  await shot(page, 'app-dashboard', 'Today only');
   await page.goto(`${UI}/missions`);
-  await shot(page, 'app-missions', 'Medical Run to Hollows Clinic');
+  await shot(page, 'app-missions', /more min$/); // the weather
   await page.goto(`${UI}/character`);
   await shot(page, 'app-character', 'Being harder to hit');
   await tab(/^skills/i);
@@ -289,6 +290,68 @@ async function drones(page) {
   await page.getByText(/^Omnideliver overflow: \+/).waitFor();
 }
 
+/** Take a daily job, then look at the record of two busy weeks. */
+async function days(page) {
+  await page.goto(`${UI}/missions`);
+  await page.getByText('Today only').first().waitFor();
+  await page.getByRole('button', { name: 'Details' }).first().click();
+  await shot(page, 'app-mission-daily', /^This job is only there today/);
+
+  // The API only gives one day of history, so make up the rest
+  d1('--command', `
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40)
+    INSERT INTO character_missions (id, character_id, mission_definition_id, status, accepted_at, completed_at, completion_rating, final_pay, rating_change, current_state)
+    SELECT 'shot-' || i, c.id, CASE i % 3 WHEN 0 THEN 'msn-noodles' WHEN 1 THEN 'msn-clinic' ELSE 'msn-checkpoint' END,
+      CASE WHEN i % 7 = 0 THEN 'FAILED' ELSE 'COMPLETED' END, datetime('now', '-' || (i * i % 13) || ' days'),
+      strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || (i * i % 13) || ' days'), CASE WHEN i % 7 = 0 THEN 'F' ELSE 'A' END,
+      CASE WHEN i % 7 = 0 THEN 0 ELSE 90 + i * 3 END, CASE WHEN i % 7 = 0 THEN -0.05 ELSE 0.03 END,
+      json_object('weather', CASE i % 5 WHEN 0 THEN 'RAIN' WHEN 1 THEN 'STORM' WHEN 2 THEN 'FOG' ELSE 'CLEAR' END)
+    FROM n, characters c WHERE c.handle = 'ghost';
+    INSERT INTO financial_transactions (id, character_id, occurred_at, transaction_type, amount, is_income, balance_after)
+    SELECT 'shot-' || id, character_id, completed_at, 'DELIVERY_PAYMENT', final_pay, 1, 1000
+    FROM character_missions WHERE id LIKE 'shot-%' AND final_pay > 0`);
+  await page.goto(`${UI}/achievements/record`);
+  await shot(page, 'app-record', 'Deliveries per day');
+  await page.getByRole('button', { name: 'Money in', exact: true }).click();
+  await page.getByText(/^Show as a table$/).click();
+  await page.getByRole('button', { name: /, Money in: ¥[1-9]/ }).first().focus();
+  await shot(page, 'app-record-money', 'Money in per day');
+}
+
+/** Change settings here and see them on the phone; change the password and back. */
+async function settings(page) {
+  await page.goto(`${UI}/settings`);
+  await page.getByText(EMAIL).waitFor();
+  await page.getByLabel('Your name').fill('Marcus');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await page.getByText('Hello, Marcus.').waitFor();
+  const next = `${PASSWORD}-2`;
+  for (const [from, to] of [[PASSWORD, next], [next, PASSWORD]]) {
+    await page.getByLabel('Current password').fill(from);
+    await page.getByLabel(/^New password/).fill(to);
+    await Promise.all([page.waitForResponse(/\/password$/), page.getByRole('button', { name: 'Change password' }).click()]);
+    await page.getByLabel('Current password').and(page.locator('[value=""], :placeholder-shown, :invalid')).waitFor();
+  }
+  await shot(page, 'app-settings', 'Messages stay for');
+
+  await Promise.all([page.waitForResponse(/\/settings$/), page.getByLabel(/^Worn Chrome/).check()]);
+  await Promise.all([page.waitForResponse(/\/settings$/), page.getByLabel('Large', { exact: true }).check()]);
+  const phone = await login(page.context().browser(), MOBILE);
+  await phone.locator('html[data-theme="worn-chrome"][data-text-size="large"]').waitFor();
+  await phone.goto(`${UI}/settings`);
+  await shot(phone, 'mobile-settings', EMAIL);
+  await phone.goto(`${UI}/achievements/record`);
+  await shot(phone, 'mobile-record', 'Deliveries per day');
+  await phone.goto(`${UI}/missions`);
+  await shot(phone, 'mobile-missions-large-text', /more min$/);
+  await phone.goto(`${UI}/settings`);
+  await phone.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await phone.waitForURL(`${UI}/login`);
+  await phone.context().close();
+  await Promise.all([page.waitForResponse(/\/settings$/), page.getByLabel(/^Neon Decay/).check()]);
+  await Promise.all([page.waitForResponse(/\/settings$/), page.getByLabel('Normal', { exact: true }).check()]);
+}
+
 /** One fight: started on the desktop, picked up on the phone, finished on the desktop. */
 async function combat(browser) {
   const page = await login(browser, DESKTOP);
@@ -301,6 +364,8 @@ async function combat(browser) {
   await people(page);
   await deals(page);
   await drones(page);
+  await days(page);
+  await settings(page);
   await page.goto(`${UI}/combat`);
   await shot(page, 'app-combat', 'Stripes on Chrome Row');
   await page.getByRole('button', { name: 'Fight', exact: true }).first().click();
@@ -339,9 +404,9 @@ async function combat(browser) {
 
 async function mobile(browser) {
   const page = await login(browser, MOBILE);
-  await shot(page, 'mobile-dashboard', 'Parts for the Body Shop');
+  await shot(page, 'mobile-dashboard', 'Today only');
   await page.goto(`${UI}/missions`);
-  await shot(page, 'mobile-missions', 'Medical Run to Hollows Clinic');
+  await shot(page, 'mobile-missions', /more min$/);
   await page.goto(`${UI}/character`);
   await shot(page, 'mobile-character', 'Velocity');
   await page.goto(`${UI}/factions/fact-union`);

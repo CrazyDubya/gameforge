@@ -592,7 +592,11 @@ Connect to world clock updates.
 Get the game time.
 
 #### GET /api/world/weather
-Get the weather.
+The weather now, its effects, until when it lasts, and the forecast. No login needed.
+
+Weather follows from the clock (`src/game/weather.ts`): it is the same for
+everyone, changes at most every 15 minutes, and is stored nowhere. A delivery
+keeps the weather it started in.
 
 ---
 
@@ -613,7 +617,9 @@ Clear all cache entries.
 Get system diagnostics.
 
 ### GET /internal/admin/stats
-Get game statistics.
+How the game is doing: totals, and for the last `?days=7` (up to 90) new
+accounts, couriers at work, money in and out by reason, and how each mission,
+the daily jobs of each tier, and each weather go.
 
 ### POST /internal/tokens/create
 Create a scoped CF API token.
@@ -788,12 +794,41 @@ for today), `CHANGED` (409, try again).
 
 ---
 
-## Unfinished sections
+## Daily jobs
 
-`analytics`, `procedural`, `settings` and `worldstate`
-answer 404. Most of their routes take any character's id without a login. They stay off
-until each one is reviewed; the list is `UNFINISHED` in `src/index.ts`. Setting
-`UNFINISHED_API=on` turns them on for tests. Do not set it on a deployed Worker.
+Each tier gets three jobs a day, the same for everyone in it, made from the date
+and the templates in `src/game/jobs.ts`. They are in `GET /api/missions/available`
+with `daily: true` and are accepted and completed like any mission. Each can be
+taken once. The first one of the day has an `extra`, an item that comes with
+undamaged cargo. Days start at midnight UTC.
+
+The same response has `weather`: what it is, what it does to pay and checks, and
+the forecast. `effective_credits` already includes it.
+
+Errors when accepting: `JOB_GONE` (another day or tier) and `JOB_TAKEN`, both 409.
+
+## Settings
+
+All need a login, not a character.
+
+| Route | What it does |
+|---|---|
+| `GET /api/settings` | Your account, and your settings (`null` until you change one) |
+| `PATCH /api/settings` | Any of `theme`, `textSize`, `motion`, `messages` |
+| `PATCH /api/settings/account` | `{ "displayName": "Marcus" }`, `null` for none |
+| `POST /api/settings/password` | `{ "current": "…", "next": "…" }`. Signs out the other devices |
+| `POST /api/settings/sign-out-others` | Just that |
+
+The last two return new tokens for this device. Others cannot refresh theirs any
+more; an access token they already have works until it expires, within the hour.
+
+Errors: `WRONG_PASSWORD`, `SAME_PASSWORD`, `CHANGED` (try again).
+
+## Analytics
+
+`GET /api/analytics?days=14` (7, 14 or 30) is the record of the selected
+character: deliveries and money per day, money by reason, jobs, and weather.
+Numbers about all players are for operators: `GET /internal/admin/stats`.
 
 ---
 

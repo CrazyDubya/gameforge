@@ -24,6 +24,7 @@ export function CurrentMission() {
         steps={active.checkpoints}
         cargoCondition={active.cargoCondition}
         lastResult={lastStepResult.value}
+        weather={active.weather}
         helper={wingman.value}
         busy={isBusy}
         onStep={attemptStep}
@@ -75,6 +76,10 @@ export function CurrentMission() {
               ))}
             </ul>
           )}
+          {payout.weather && (
+            <p class={styles.text}>Includes {Math.round(payout.weather.bonus * 100)}% for riding in the {payout.weather.name.toLowerCase()}.</p>
+          )}
+          {payout.extra && <p class={styles.up}>The client added a {payout.extra}.</p>}
           {payout.war && (
             <p class={styles.text}>
               {payout.war.captured

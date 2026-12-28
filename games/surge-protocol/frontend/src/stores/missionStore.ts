@@ -35,6 +35,24 @@ export interface MissionDefinition {
   contractNote?: { good: boolean; text: string };
   /** Why the player cannot take it yet */
   lockedReason?: string;
+  /** Only there today */
+  daily?: boolean;
+  /** Item the client adds when nothing is damaged */
+  extra?: string;
+}
+
+/** What a delivery rides through */
+export interface RunWeather {
+  code: string;
+  name: string;
+  effects: string[];
+}
+
+export interface Weather extends RunWeather {
+  mood: string;
+  pay: number;
+  until: string;
+  forecast: Array<{ code: string; name: string; pay: number; from: string }>;
 }
 
 export interface MissionInstance {
@@ -71,6 +89,7 @@ export interface ActiveMission {
   instance: MissionInstance;
   definition: MissionDefinition;
   checkpoints: MissionCheckpoint[];
+  weather?: RunWeather;
   progress: number; // 0-100
   cargoCondition?: number; // 0-100
 }
@@ -98,6 +117,9 @@ export interface Payout {
   reputation: Array<{ factionId: string; name: string; change: number; value: number; tier: string }>;
   /** Set when the delivery counted in a faction war */
   war: { warName: string; points: number; captured: boolean; district: string | null } | null;
+  weather: { name: string; bonus: number } | null;
+  /** Item the client added */
+  extra: string | null;
   /** Contracts that ended and cuts that lenders took */
   deals: Array<{ good: boolean; text: string }>;
 }
@@ -123,6 +145,8 @@ export interface MissionFilter {
 
 // Mission data
 export const availableMissions = signal<MissionDefinition[]>([]);
+/** The weather now, for the next delivery */
+export const boardWeather = signal<Weather | null>(null);
 export const activeMission = signal<ActiveMission | null>(null);
 /** Missions the player can take now */
 export const openMissions = computed(() => availableMissions.value.filter((m) => !m.lockedReason));

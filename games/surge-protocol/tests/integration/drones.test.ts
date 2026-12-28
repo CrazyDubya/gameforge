@@ -64,7 +64,7 @@ async function own(model: string): Promise<string> {
 
 beforeEach(async () => {
   db = new SqliteD1();
-  env = { ...createMockEnv(), DB: db, UNFINISHED_API: undefined };
+  env = { ...createMockEnv(), DB: db };
   ghost = await newPlayer('ghost');
   setCredits(5000);
 });

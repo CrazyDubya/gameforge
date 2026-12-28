@@ -97,20 +97,19 @@ export const weatherDescription = computed(() => {
   return descriptions[weather.value];
 });
 
+export const WEATHER_ICONS: Record<WeatherType, string> = {
+  CLEAR: '☀',
+  OVERCAST: '☁',
+  RAIN: '🌧',
+  HEAVY_RAIN: '🌧',
+  STORM: '⛈',
+  ACID_RAIN: '☢',
+  SMOG: '🌫',
+  FOG: '🌁',
+};
+
 /** Weather icon for UI */
-export const weatherIcon = computed(() => {
-  const icons: Record<WeatherType, string> = {
-    CLEAR: '☀',
-    OVERCAST: '☁',
-    RAIN: '🌧',
-    HEAVY_RAIN: '🌧',
-    STORM: '⛈',
-    ACID_RAIN: '☢',
-    SMOG: '🌫',
-    FOG: '🌁',
-  };
-  return icons[weather.value];
-});
+export const weatherIcon = computed(() => WEATHER_ICONS[weather.value]);
 
 /** Is it nighttime? */
 export const isNight = computed(() => {

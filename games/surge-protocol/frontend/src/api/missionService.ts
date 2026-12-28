@@ -17,6 +17,8 @@ import type {
   MissionCheckpoint,
   MissionDefinition,
   Payout,
+  RunWeather,
+  Weather,
 } from '@/stores/missionStore';
 import { api } from './client';
 
@@ -47,6 +49,8 @@ interface RawDefinition {
   standing_bonus?: number;
   contract_note?: { good: boolean; text: string } | null;
   locked_reason?: string | null;
+  daily?: boolean;
+  extra?: string | null;
 }
 
 interface RawInstance {
@@ -114,6 +118,8 @@ export interface MissionRewards {
   newTier: number;
   reputation: Payout['reputation'];
   war: Payout['war'];
+  weather: Payout['weather'];
+  extra: Payout['extra'];
 }
 
 export interface CompleteMissionRequest {
@@ -163,6 +169,8 @@ function toDefinition(raw: RawDefinition): MissionDefinition {
     standingBonus: raw.standing_bonus,
     contractNote: raw.contract_note ?? undefined,
     lockedReason: raw.locked_reason ?? undefined,
+    daily: raw.daily,
+    extra: raw.extra ?? undefined,
   };
 }
 
@@ -183,7 +191,8 @@ function toCheckpoint(raw: RawCheckpoint): MissionCheckpoint {
 function toActive(
   instance: RawInstance,
   definition: RawDefinition,
-  checkpoints: RawCheckpoint[]
+  checkpoints: RawCheckpoint[],
+  weather: RunWeather
 ): ActiveMission {
   return {
     instance: {
@@ -199,6 +208,7 @@ function toActive(
       timeLimit: instance.time_limit_minutes ?? definition.time_limit_minutes ?? undefined,
     },
     checkpoints: checkpoints.map(toCheckpoint),
+    weather,
     progress: 0,
     cargoCondition: instance.cargo_current_condition ?? 100,
   };
@@ -210,10 +220,11 @@ function toActive(
 
 export const missionService = {
   /** Missions for the character's tier, with those they cannot take yet last */
-  async getAvailable(): Promise<{ missions: MissionDefinition[] }> {
-    const raw = await api.get<{ missions: RawDefinition[] }>('/missions/available');
+  async getAvailable(): Promise<{ missions: MissionDefinition[]; weather: Weather }> {
+    const raw = await api.get<{ missions: RawDefinition[]; weather: Weather }>('/missions/available');
     const missions = raw.missions.map(toDefinition);
     return {
+      weather: raw.weather,
       missions: [...missions.filter((m) => !m.lockedReason), ...missions.filter((m) => m.lockedReason)],
     };
   },
@@ -225,11 +236,12 @@ export const missionService = {
         instance: RawInstance;
         definition: RawDefinition;
         checkpoints: RawCheckpoint[];
+        weather: RunWeather;
       } | null;
       expired: boolean;
     }>('/missions/active');
     return {
-      mission: mission && toActive(mission.instance, mission.definition, mission.checkpoints),
+      mission: mission && toActive(mission.instance, mission.definition, mission.checkpoints, mission.weather),
       expired,
     };
   },
@@ -239,10 +251,11 @@ export const missionService = {
       instance: RawInstance;
       mission: RawDefinition;
       checkpoints: RawCheckpoint[];
+      weather: RunWeather;
       message: string;
     }>(`/missions/${missionId}/accept`);
     return {
-      mission: toActive(raw.instance, raw.mission, raw.checkpoints),
+      mission: toActive(raw.instance, raw.mission, raw.checkpoints, raw.weather),
       message: raw.message,
     };
   },

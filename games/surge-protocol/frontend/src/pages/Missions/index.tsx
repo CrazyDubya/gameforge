@@ -13,11 +13,13 @@ import {
   MissionCard,
   MissionDetail,
   CurrentMission,
+  WeatherBar,
 } from '@components/game';
 import type { MissionSortOption } from '@components/game';
 import { useMissionData } from '@/hooks';
 import {
   availableMissions,
+  boardWeather,
   canAcceptNew,
   missionError,
 } from '@/stores/missionStore';
@@ -90,6 +92,7 @@ export function Missions() {
     // Sort
     result.sort((a, b) => {
       if (!a.lockedReason !== !b.lockedReason) return a.lockedReason ? 1 : -1;
+      if (!a.daily !== !b.daily) return a.daily ? -1 : 1;
       switch (sortBy) {
         case 'reward':
           return b.reward.credits - a.reward.credits;
@@ -189,6 +192,8 @@ export function Missions() {
             {isLoading ? 'Loading...' : 'Refresh'}
           </button>
         </header>
+
+        {boardWeather.value && <WeatherBar weather={boardWeather.value} />}
 
         {/* Mission Detail (when selected) */}
         {selectedMission && (

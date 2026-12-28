@@ -1,55 +1,9 @@
-import { createContext } from 'preact';
-import { useContext, useEffect } from 'preact/hooks';
-import { signal, computed } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import type { ThemeName } from '@/types';
+import { accessToken } from '@/stores/authStore';
+import { changeSettings, loadSettings, settings } from '@/stores/settingsStore';
 
-// Storage key for theme persistence
-const THEME_STORAGE_KEY = 'surge-protocol-theme';
-
-// Default theme
-const DEFAULT_THEME: ThemeName = 'neon-decay';
-
-// Theme signal for reactive state
-const themeSignal = signal<ThemeName>(getInitialTheme());
-
-// Computed for theme class
-const themeClass = computed(() => themeSignal.value);
-
-function getInitialTheme(): ThemeName {
-  if (typeof window === 'undefined') {
-    return DEFAULT_THEME;
-  }
-
-  const stored = localStorage.getItem(THEME_STORAGE_KEY);
-  if (stored && isValidTheme(stored)) {
-    return stored as ThemeName;
-  }
-
-  return DEFAULT_THEME;
-}
-
-function isValidTheme(theme: string): theme is ThemeName {
-  return [
-    'neon-decay',
-    'terminal-noir',
-    'algorithm-vision',
-    'brutalist-cargo',
-    'worn-chrome',
-    'blood-circuit',
-    'ghost-protocol',
-  ].includes(theme);
-}
-
-// Theme context
-interface ThemeContextValue {
-  theme: ThemeName;
-  setTheme: (theme: ThemeName) => void;
-  themes: readonly ThemeName[];
-}
-
-const ThemeContext = createContext<ThemeContextValue | null>(null);
-
-// Available themes with metadata
+/** The themes to choose from */
 export const THEMES: readonly {
   id: ThemeName;
   name: string;
@@ -100,53 +54,19 @@ export const THEMES: readonly {
   },
 ] as const;
 
-// Theme Provider Component
-interface ThemeProviderProps {
-  children: preact.ComponentChildren;
-  defaultTheme?: ThemeName;
+/** Loads your settings after login. The store puts them on the document. */
+export function ThemeProvider({ children }: { children: preact.ComponentChildren }) {
+  const isSignedIn = !!accessToken.value;
+  useEffect(() => {
+    if (isSignedIn) loadSettings();
+  }, [isSignedIn]);
+  return <>{children}</>;
 }
 
-export function ThemeProvider({ children, defaultTheme }: ThemeProviderProps) {
-  // Initialize theme
-  useEffect(() => {
-    if (defaultTheme && isValidTheme(defaultTheme)) {
-      themeSignal.value = defaultTheme;
-    }
-  }, [defaultTheme]);
-
-  // Apply theme to document
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', themeSignal.value);
-    localStorage.setItem(THEME_STORAGE_KEY, themeSignal.value);
-  }, [themeSignal.value]);
-
-  const setTheme = (theme: ThemeName) => {
-    if (isValidTheme(theme)) {
-      themeSignal.value = theme;
-    }
-  };
-
-  const value: ThemeContextValue = {
-    theme: themeSignal.value,
-    setTheme,
-    themes: THEMES.map((t) => t.id),
-  };
-
-  return (
-    <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
-  );
-}
-
-// Hook to use theme
 export function useTheme() {
-  const context = useContext(ThemeContext);
-
-  if (!context) {
-    throw new Error('useTheme must be used within a ThemeProvider');
-  }
-
-  return context;
+  return {
+    theme: settings.value.theme,
+    // This device has it either way; the settings page reports trouble
+    setTheme: (theme: ThemeName) => void changeSettings({ theme }).catch(() => {}),
+  };
 }
-
-// Export theme signal for direct access in components
-export { themeSignal, themeClass };

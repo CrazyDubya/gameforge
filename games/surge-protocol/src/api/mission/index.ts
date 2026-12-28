@@ -41,13 +41,17 @@ import { CHEN_PAY_BONUS } from '../../game/story';
 import { contributeMission } from '../faction/wars';
 import type { CharacterMission, MissionDefinition } from '../../db/types';
 import {
+  checkDifficulty,
   completeCheckpoint,
   describeCheckpoints,
   findReachableCheckpoint,
   getCheckpoints,
+  getRunWeather,
   parseCheckpointData,
 } from './checkpoints';
-import { ledgerStatement } from '../../db/money';
+import { getDailyJobs, jobProblem } from './jobs';
+import { describeWeather, WEATHER, weatherEffects, weatherNow } from '../../game/weather';
+import { giveItemStatements, ledgerStatement } from '../../db/money';
 import { FightError, startMissionFight } from '../combat/fights';
 import {
   type DistrictEvent,
@@ -236,6 +240,22 @@ function isOverdue(run: CharacterMission): boolean {
   return Date.now() - new Date(run.started_at).getTime() > run.time_limit_minutes * 60_000;
 }
 
+/** Items the client adds when nothing is damaged. */
+const extraItems = (mission: MissionDefinition): string[] => JSON.parse(mission.item_rewards ?? '[]') as string[];
+
+async function getItemNames(db: D1Database, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const { results } = await db
+    .prepare(`SELECT id, name FROM item_definitions WHERE id IN (${ids.map(() => '?').join(', ')})`)
+    .bind(...ids)
+    .all<{ id: string; name: string }>();
+  return new Map(results.map((r) => [r.id, r.name]));
+}
+
+const describeRunWeather = (code: Awaited<ReturnType<typeof getRunWeather>>) => ({
+  code, name: WEATHER[code].name, effects: weatherEffects(WEATHER[code]),
+});
+
 /** The character's run with this ID, if it is still in progress. */
 async function getRun(
   db: D1Database,
@@ -411,11 +431,13 @@ missionRoutes.get('/available', async (c) => {
   }
 
   // Get available missions for this tier range
-  const baseMissions = await getAvailableMissions(
-    c.env.DB,
-    character.current_tier,
-    character.carrier_rating
-  );
+  const [repeatable, daily] = await Promise.all([
+    getAvailableMissions(c.env.DB, character.current_tier, character.carrier_rating),
+    getDailyJobs(c.env.DB, characterId, character.current_tier),
+  ]);
+  const baseMissions = [...daily, ...repeatable];
+  const extras = await getItemNames(c.env.DB, daily.flatMap(extraItems));
+  const weather = weatherNow();
 
   // Get character's current district (default to 'downtown' if not set)
   const districtId = character.current_location_id || 'downtown';
@@ -439,6 +461,7 @@ missionRoutes.get('/available', async (c) => {
     const dangerMod = modifiers.get('ROUTE_DANGER') || 1.0;
     const employer = mission.source_faction_id;
     const payBonus = (employer ? getPayBonus(standings.get(employer) ?? 0) : 0) + chenBonus + contractBonus(contracts, employer);
+    const [extra] = extraItems(mission);
     const missing = Object.entries(parseReputationMap(mission.required_reputation)).find(
       ([factionId, value]) => (standings.get(factionId) ?? 0) < value
     );
@@ -451,11 +474,13 @@ missionRoutes.get('/available', async (c) => {
         : 0,
       standing_bonus: payBonus,
       contract_note: contractNote(contracts, employer),
+      daily: mission.is_procedural === 1,
+      extra: extra ? extras.get(extra) ?? null : null,
       locked_reason: missing
         ? `Needs ${missing[1]} standing with ${factionName(missing[0])}. You have ${standings.get(missing[0]) ?? 0}.`
         : null,
       // Show modified rewards
-      effective_credits: Math.round(mission.base_credits * rewardMod * (1 + payBonus)),
+      effective_credits: Math.round(mission.base_credits * rewardMod * (1 + payBonus + WEATHER[weather].pay)),
       effective_xp: Math.round(mission.base_xp * rewardMod),
       // Show danger level modification
       danger_modifier: dangerMod,
@@ -488,6 +513,7 @@ missionRoutes.get('/available', async (c) => {
       currentTier: character.current_tier,
       currentDistrict: districtId,
       activeEvents: eventWarnings,
+      weather: describeWeather(weather),
       modifiers: {
         missionReward: modifiers.get('MISSION_REWARD') || 1.0,
         routeDanger: modifiers.get('ROUTE_DANGER') || 1.0,
@@ -514,15 +540,16 @@ missionRoutes.get('/active', async (c) => {
     });
   }
 
-  const [definition, checkpoints] = await Promise.all([
+  const [definition, checkpoints, weather] = await Promise.all([
     getMission(c.env.DB, run.mission_definition_id),
     describeCheckpoints(c.env.DB, run.id, characterId),
+    getRunWeather(c.env.DB, run.id),
   ]);
 
   return c.json({
     success: true,
     data: {
-      mission: { instance: run, definition, checkpoints },
+      mission: { instance: run, definition, checkpoints, weather: describeRunWeather(weather) },
       expired: false,
     },
   });
@@ -675,6 +702,11 @@ missionRoutes.post('/:id/accept', async (c) => {
     }, 403);
   }
 
+  if (mission.is_procedural) {
+    const problem = await jobProblem(c.env.DB, characterId, character.current_tier, mission);
+    if (problem) return c.json({ success: false, errors: [problem] }, 409);
+  }
+
   // Check vehicle requirements
   const activeVehicle = await getActiveVehicle(c.env.DB, characterId);
   if (!activeVehicle) {
@@ -717,13 +749,14 @@ missionRoutes.post('/:id/accept', async (c) => {
   const vehicleTimeBonus = calculateVehicleTimeBonus(activeVehicle.top_speed_kmh);
   const effectiveTimeLimit = getEffectiveTimeLimit(mission, activeVehicle);
 
+  const weather = weatherNow();
   let instanceId: string;
   try {
     instanceId = await createMissionInstance(c.env.DB, {
       missionId,
       characterId,
       timeLimit: effectiveTimeLimit,
-      state: { vehicleId: activeVehicle.id },
+      state: { vehicleId: activeVehicle.id, weather },
     });
   } catch (err) {
     // Two accepts at once: idx_char_missions_one_active lets only one through
@@ -744,6 +777,7 @@ missionRoutes.post('/:id/accept', async (c) => {
       instance,
       mission,
       checkpoints,
+      weather: describeRunWeather(weather),
       vehicle: {
         id: activeVehicle.id,
         name: activeVehicle.custom_name || activeVehicle.vehicle_class,
@@ -951,9 +985,12 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
   const standingBonus = getPayBonus(standing) + (await getChenBonus(c.env.DB, characterId)) +
     contractBonus(await getActiveContracts(c.env.DB, characterId), employer);
 
-  // Apply all multipliers: outcome * time bonus * district events * standing, Chen and contracts
+  const weather = await getRunWeather(c.env.DB, instanceId);
+  const weatherBonus = WEATHER[weather].pay;
+
+  // Apply all multipliers: outcome * time bonus * district events * standing, Chen, contracts and weather
   const finalCredits = Math.floor(
-    mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod * (1 + standingBonus)
+    mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod * (1 + standingBonus + weatherBonus)
   );
   const finalXp = Math.floor(mission.base_xp * xpMultiplier * eventRewardMod);
 
@@ -997,7 +1034,17 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
         ? mission.failure_reputation_penalty
         : null;
 
+  const [extra] = perfect ? extraItems(mission) : [];
+  const extraName = extra ? (await getItemNames(c.env.DB, [extra])).get(extra) ?? null : null;
+
   const payout = [
+    ...(extraName
+      ? giveItemStatements(
+          c.env.DB,
+          { characterId, itemId: extra!, quantity: 1, from: 'MISSION', fromId: mission.id },
+          { sql: '1', params: [] }
+        )
+      : []),
     ...reputationChanges(c.env.DB, characterId, reputationColumn),
     c.env.DB
       .prepare(
@@ -1154,6 +1201,8 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
         eventBonus: eventRewardMod !== 1.0,
         eventMultiplier: eventRewardMod,
         standingBonus,
+        weather: weatherBonus > 0 ? { name: WEATHER[weather].name, bonus: weatherBonus } : null,
+        extra: extraName,
         reputation,
         war,
       },
@@ -1277,9 +1326,10 @@ async function processSkillCheck(
 
   // A mission step sets its own difficulty; the request cannot lower it
   const checkpoint = await findReachableCheckpoint(db, instanceId, 'SKILL_CHECK', [skillCode]);
-  const difficulty = Number(
-    checkpoint ? parseCheckpointData(checkpoint).difficulty : params?.difficulty ?? 10
-  );
+  const weather = checkpoint ? await getRunWeather(db, instanceId) : 'CLEAR';
+  const difficulty = checkpoint
+    ? checkDifficulty(parseCheckpointData(checkpoint), weather)
+    : Number(params?.difficulty ?? 10);
 
   // The drone that follows only helps with the steps of a mission
   const wingman = checkpoint ? await getWingman(db, characterId) : null;
@@ -1312,7 +1362,8 @@ async function processSkillCheck(
     checkpointCompleted = await completeCheckpoint(db, instanceId, 'SKILL_CHECK', [skillCode]);
   } else if (checkpoint) {
     // The step can be tried again, but each failure knocks the cargo about
-    cargoDamage = wingman?.model.cushionsCargo ? CARGO_DAMAGE_PER_FAILURE / 2 : CARGO_DAMAGE_PER_FAILURE;
+    cargoDamage = CARGO_DAMAGE_PER_FAILURE + WEATHER[weather].cargoDamage;
+    if (wingman?.model.cushionsCargo) cargoDamage = Math.floor(cargoDamage / 2);
     if (wingman && droneHelps) await wearStatement(db, wingman.id, CHECK_DAMAGE).run();
     await db
       .prepare(

@@ -61,6 +61,7 @@ export function MissionCard({
         <Badge variant={difficultyColors[mission.difficulty] || 'warning'} size="sm" outline>
           {mission.difficulty}
         </Badge>
+        {isAvailable && mission.daily && <Badge variant="algorithm" size="sm">Today only</Badge>}
       </div>
 
       <div class={styles.body}>
@@ -103,6 +104,10 @@ export function MissionCard({
               Includes {Math.round(mission.standingBonus * 100)}% extra pay for who you know and what you signed.
             </p>
           )
+        )}
+
+        {isAvailable && mission.extra && (
+          <p class={styles.bonus}>Plus a {mission.extra} if nothing breaks.</p>
         )}
 
         {isAvailable && mission.contractNote && (

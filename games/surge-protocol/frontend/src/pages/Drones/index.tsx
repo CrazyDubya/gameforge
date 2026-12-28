@@ -26,7 +26,7 @@ export function Drones() {
     );
   }
 
-  const { drones, slots, errands, models, onTheJob } = hangar;
+  const { drones, slots, errands, models, onTheJob, weather } = hangar;
   return (
     <div class={styles.page}>
       <Link href="/inventory" class={styles.back}>← Inventory</Link>
@@ -49,6 +49,9 @@ export function Drones() {
       {drones.length > 0 && (
         <section>
           <h2 class={styles.section}>Errands</h2>
+          {weather.risk > 0 && (
+            <p class={styles.weather}>{weather.name}: every errand is {weather.risk}% riskier to start now.</p>
+          )}
           <ul class={styles.grid}>
             {errands.map((e) => <li key={e.code}><ErrandCard errand={e} hangar={hangar} state={state} /></li>)}
           </ul>

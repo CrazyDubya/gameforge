@@ -10,6 +10,7 @@
  */
 
 import { signal, computed } from '@preact/signals';
+import { settings } from './settingsStore';
 
 // =============================================================================
 // TYPES
@@ -163,6 +164,12 @@ export const toast = {
 };
 
 function getDefaultDuration(type: ToastType): number {
+  const { messages } = settings.value;
+  if (messages === 'stay') return 0;
+  return baseDuration(type) * (messages === 'long' ? 3 : 1);
+}
+
+function baseDuration(type: ToastType): number {
   switch (type) {
     case 'error':
       return 8000;

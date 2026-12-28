@@ -9,6 +9,8 @@ export interface ActiveMissionTrackerProps {
   steps: MissionCheckpoint[];
   cargoCondition?: number;
   lastResult?: StepResult | null;
+  /** The weather the run started in */
+  weather?: { name: string; effects: string[] };
   /** The drone that came along */
   helper?: { name: string; help: string } | null;
   busy?: boolean;
@@ -92,6 +94,7 @@ export function ActiveMissionTracker({
   steps,
   cargoCondition = 100,
   lastResult,
+  weather,
   helper,
   busy = false,
   onStep,
@@ -145,6 +148,12 @@ export function ActiveMissionTracker({
           </div>
         </div>
 
+        {!!weather?.effects.length && (
+          <p class={styles.helper}>{weather.name}. {weather.effects.filter((e) => !e.startsWith('Drone')).join(', ')}.</p>
+        )}
+        {mission.extra && cargoCondition === 100 && (
+          <p class={styles.helper}>Deliver it undamaged for a {mission.extra}.</p>
+        )}
         {helper && <p class={styles.helper}>{helper.name} is with you. {helper.help}.</p>}
 
         <div class={styles.objectives}>

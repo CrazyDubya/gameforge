@@ -191,6 +191,8 @@ export interface MissionDefinition {
   failure_rating_penalty: number;
   damage_penalty_per_percent: number;
   is_repeatable: number;
+  is_procedural: number; // made for one day, see game/jobs.ts
+  item_rewards: string | null; // JSON [item id], for undamaged cargo
   cooldown_hours: number | null;
   created_at: string;
   updated_at: string;

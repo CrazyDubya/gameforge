@@ -240,15 +240,9 @@ wrangler deploy --env staging
 - [ ] Durable Objects migrations complete
 - [ ] Custom domain configured (optional)
 
-## Unfinished API sections
-
-Four route groups (settings, analytics and others) answer 404 because
-most of them do not check who is calling. See "Unfinished sections" in
-[API_ROUTES.md](./API_ROUTES.md) before you turn one on.
-
 ## Database Schema
 
-The whole database (154 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
+The whole database (155 tables and its seed data) is in `migrations/0001_initial.sql`, covering:
 
 - **Character System**: Progression, attributes, rating mechanics
 - **Augmentation**: Cybernetics, humanity tracking

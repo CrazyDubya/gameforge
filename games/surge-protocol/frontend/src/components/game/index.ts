@@ -63,3 +63,4 @@ export type { QuickActionsProps, QuickAction, NavActionsProps, NavAction, StatAc
 // World Clock Display
 export { WorldClockDisplay, WorldClockMini } from './WorldClockDisplay';
 export type { WorldClockDisplayProps } from './WorldClockDisplay';
+export { WeatherBar } from './WeatherBar';

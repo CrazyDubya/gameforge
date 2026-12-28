@@ -262,11 +262,15 @@ authRoutes.post('/refresh', zValidator('json', refreshSchema), async (c) => {
 
     // Verify user still exists and is active
     const user = await c.env.DB
-      .prepare('SELECT id, is_active FROM users WHERE id = ?')
+      .prepare(
+        `SELECT u.id, u.is_active, s.signed_out_at FROM users u
+         LEFT JOIN account_settings s ON s.user_id = u.id WHERE u.id = ?`
+      )
       .bind(payload.sub)
-      .first<{ id: string; is_active: number }>();
+      .first<{ id: string; is_active: number; signed_out_at: number | null }>();
 
-    if (!user || !user.is_active) {
+    // Signed out from another device, or the password changed
+    if (!user || !user.is_active || payload.iat < (user.signed_out_at ?? 0)) {
       return c.json({
         success: false,
         errors: [{ code: 'USER_NOT_FOUND', message: 'User not found or inactive' }],
