@@ -36,6 +36,9 @@ it('no GET route fails', async () => {
   db.raw.exec("UPDATE users SET role = 'ADMIN'");
 
   const tables = new Set(db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name));
+  // Making Cloudflare tokens is for operators
+  expect((await call('POST', '/internal/tokens/session', '', { userId: 'x', sessionId: 'x' })).status).toBe(401);
+
   const paths = [...new Set(app.routes.filter((r) => r.method === 'GET' && /^\/(api|internal\/admin)\//.test(r.path)).map((r) => r.path))];
   expect(paths.length).toBeGreaterThan(80);
 
@@ -49,4 +52,16 @@ it('no GET route fails', async () => {
     if (status >= 500) broken.push(`${status} ${url} ${text.slice(0, 160)}`);
   }
   expect(broken).toEqual([]);
+});
+
+it('limits guesses at a password, but not while developing', async () => {
+  let left = 2;
+  const LIMIT_AUTH = { limit: async () => ({ success: left-- > 0 }) };
+  const guess = async (ENVIRONMENT: string) => {
+    const env = { ...createMockEnv(), DB: new SqliteD1(), LIMIT_AUTH, ENVIRONMENT } as any;
+    const body = { email: 'ghost@example.test', password: 'wrong' };
+    return (await app.fetch(createTestRequest('POST', '/api/auth/login', { body }), env)).status;
+  };
+  expect([await guess('production'), await guess('production'), await guess('production')]).toEqual([401, 401, 429]);
+  expect(await guess('development')).toBe(401);
 });

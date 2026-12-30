@@ -138,7 +138,7 @@ export const CARGO_DAMAGE_PER_FAILURE = 10;
 /** Pay is multiplied by this for arriving in under three quarters of the time. */
 export const EARLY_BONUS = 1.1;
 
-/** Share of pay and XP for doing the same standing mission again on one day. The last one goes for all after it. */
+/** Share of pay, XP and standing for doing the same standing mission again on one day. The last one goes for all after it. */
 const REPEAT_PAY = [1, 0.5, 0.25, 0.1];
 export const repeatPay = (doneToday: number) => REPEAT_PAY[doneToday] ?? REPEAT_PAY.at(-1)!;
 

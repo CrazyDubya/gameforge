@@ -129,7 +129,7 @@ describe('contracts', () => {
     expect(last.deals).toEqual([{ good: true, text: 'Contract “Night Shift” fulfilled: +¥150, +40 XP.' }]);
     expect(credits()).toBe(before.credits + last.rewards.credits + 150);
     expect(row('SELECT lifetime_xp AS n FROM characters').n).toBe(before.xp + last.rewards.xp + 40);
-    expect(standing('fact-union')).toBe(4 * 7 + 5);
+    expect(standing('fact-union')).toBe(7 + 4 + 2 + 7 + 5); // noodles three times on one day, the underpass, the contract
 
     const after = await ghost.call('GET', '/contracts');
     expect(credits()).toBe(after.data.credits);

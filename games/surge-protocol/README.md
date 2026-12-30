@@ -221,24 +221,22 @@ Two Durable Objects provide real-time game state:
 
 ## Deployment
 
-### Deploy to Cloudflare
+One Worker serves the API and the built frontend, so there is one address. What it
+uses is in `wrangler.toml`.
 
 ```bash
-# Deploy to production
+npm --prefix frontend install && npm install
 npm run deploy
-
-# Deploy to staging
-wrangler deploy --env staging
 ```
 
-### Deployment Checklist
+The first time also:
 
-- [ ] All environment secrets configured in Cloudflare dashboard
-- [ ] D1 database created and migrations applied
-- [ ] KV namespace created
-- [ ] R2 bucket created
-- [ ] Durable Objects migrations complete
-- [ ] Custom domain configured (optional)
+```bash
+openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
+npm run db:migrate -- --remote   # safe to run again
+```
+
+To make somebody an operator: `UPDATE users SET role = 'ADMIN' WHERE email = '…'`.
 
 ## Database Schema
 

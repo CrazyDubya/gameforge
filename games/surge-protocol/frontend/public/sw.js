@@ -3,13 +3,11 @@
  *
  * Provides:
  * - Offline caching for static assets
- * - Network-first strategy for API calls
- * - Background sync for failed requests
+ * - Network-first strategy for pages
  */
 
 const CACHE_NAME = 'surge-protocol-v1';
 const STATIC_CACHE = 'surge-static-v1';
-const API_CACHE = 'surge-api-v1';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -39,8 +37,7 @@ self.addEventListener('activate', (event) => {
           .filter((name) => {
             return name.startsWith('surge-') &&
                    name !== CACHE_NAME &&
-                   name !== STATIC_CACHE &&
-                   name !== API_CACHE;
+                   name !== STATIC_CACHE;
           })
           .map((name) => {
             console.log('[SW] Removing old cache:', name);
@@ -63,11 +60,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API requests - network first, cache fallback
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(networkFirst(request, API_CACHE));
-    return;
-  }
+  // The server's own answers belong to who is signed in: never keep them
+  if (url.origin === self.location.origin && /^\/(api|ws|internal|health)(\/|$)/.test(url.pathname)) return;
 
   // Static assets - cache first, network fallback
   if (isStaticAsset(url.pathname)) {

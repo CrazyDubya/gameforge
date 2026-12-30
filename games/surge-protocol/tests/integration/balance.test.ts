@@ -271,9 +271,9 @@ describe('the same mission again on one day', () => {
       expect(await offer()).toMatchObject({ repeat_pay: share, effective_xp: Math.round(full.base_xp * share) });
       const rewards = await deliver();
       expect(rewards.repeatPay).toBe(share);
-      paid.push([rewards.credits, rewards.xp]);
+      paid.push([rewards.credits, rewards.xp, rewards.reputation.map((r: any) => r.change).join()]);
     }
-    expect(paid.slice(0, 4)).toEqual([[66, 25], [33, 12], [16, 6], [6, 2]]);
+    expect(paid.slice(0, 4)).toEqual([[66, 25, '7,-2'], [33, 12, '4,-1'], [16, 6, '2,-1'], [6, 2, '1']]);
     // Another mission is not affected
     const other = (await ghost.call('GET', '/missions/available')).data.missions.find((m: any) => m.id === 'msn-clinic');
     expect(other.repeat_pay).toBe(1);

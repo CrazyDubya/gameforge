@@ -8,6 +8,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
+import { adminMiddleware } from '../middleware/admin';
 import { CFTokenService, TOKEN_PROFILES } from '../services/cf-token-service';
 import {
   TOKEN_EXPIRY,
@@ -46,6 +47,9 @@ const tokenIdParamSchema = z.object({
 });
 
 export const tokenRoutes = new Hono<{ Bindings: Bindings }>();
+
+// These make real Cloudflare tokens
+tokenRoutes.use('*', adminMiddleware());
 
 /**
  * POST /tokens/session
