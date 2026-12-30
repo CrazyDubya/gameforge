@@ -49,6 +49,7 @@ import {
   getRunWeather,
   parseCheckpointData,
 } from './checkpoints';
+import { CARGO_DAMAGE_PER_FAILURE, EARLY_BONUS } from '../../game/jobs';
 import { getDailyJobs, jobProblem } from './jobs';
 import { describeWeather, WEATHER, weatherEffects, weatherNow } from '../../game/weather';
 import { giveItemStatements, ledgerStatement } from '../../db/money';
@@ -215,7 +216,6 @@ const missionCompleteSchema = z.object({
 const DEFAULT_TIME_LIMIT_MINUTES = 60;
 
 /** Cargo condition lost when a skill check goes wrong. */
-const CARGO_DAMAGE_PER_FAILURE = 10;
 
 /** carrier_rating runs from 0 to 5 (see tier_definitions). */
 const MAX_RATING = 5;
@@ -756,7 +756,7 @@ missionRoutes.post('/:id/accept', async (c) => {
       missionId,
       characterId,
       timeLimit: effectiveTimeLimit,
-      state: { vehicleId: activeVehicle.id, weather },
+      state: { vehicleId: activeVehicle.id, weather, tier: character.current_tier },
     });
   } catch (err) {
     // Two accepts at once: idx_char_missions_one_active lets only one through
@@ -967,7 +967,7 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
   const elapsedMinutes = (Date.now() - new Date(instance.started_at ?? instance.accepted_at).getTime()) / 60000;
   const timeLimit = instance.time_limit_minutes ?? DEFAULT_TIME_LIMIT_MINUTES;
   const timeBonusMultiplier =
-    completion.outcome === 'SUCCESS' && elapsedMinutes < timeLimit * 0.75 ? 1.1 : 1.0;
+    completion.outcome === 'SUCCESS' && elapsedMinutes < timeLimit * 0.75 ? EARLY_BONUS : 1.0;
 
   // Get character's district and apply event modifiers
   const character = await c.env.DB
@@ -2187,145 +2187,6 @@ missionRoutes.get('/complications/:code', async (c) => {
         resolutionOptions: result.resolution_options ? JSON.parse(result.resolution_options as string) : null,
         canBePrevented: result.can_be_prevented === 1,
         preventionMethods: result.prevention_methods ? JSON.parse(result.prevention_methods as string) : null,
-      },
-    },
-  });
-});
-
-// =============================================================================
-// MISSION OBJECTIVES
-// =============================================================================
-
-/**
- * GET /missions/:missionId/objectives
- * Get all objectives for a mission definition.
- */
-missionRoutes.get('/:missionId/objectives', async (c) => {
-  const db = c.env.DB;
-  const missionId = c.req.param('missionId');
-
-  // Verify mission exists
-  const mission = await db
-    .prepare('SELECT id, title FROM mission_definitions WHERE id = ?')
-    .bind(missionId)
-    .first();
-
-  if (!mission) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NOT_FOUND', message: 'Mission not found' }],
-    }, 404);
-  }
-
-  const result = await db
-    .prepare(
-      `SELECT mo.*, l.name as target_location_name, n.name as target_npc_name, i.name as target_item_name
-       FROM mission_objectives mo
-       LEFT JOIN locations l ON mo.target_location_id = l.id
-       LEFT JOIN npc_definitions n ON mo.target_npc_id = n.id
-       LEFT JOIN item_definitions i ON mo.target_item_id = i.id
-       WHERE mo.mission_definition_id = ?
-       ORDER BY mo.sequence_order ASC`
-    )
-    .bind(missionId)
-    .all();
-
-  const objectives = result.results.map((row) => ({
-    id: row.id,
-    missionDefinitionId: row.mission_definition_id,
-    sequenceOrder: row.sequence_order,
-    title: row.title,
-    description: row.description,
-    hintText: row.hint_text,
-    completionText: row.completion_text,
-    objectiveType: row.objective_type,
-    isOptional: row.is_optional === 1,
-    isHidden: row.is_hidden === 1,
-    isBonus: row.is_bonus === 1,
-    targetLocationId: row.target_location_id,
-    targetLocationName: row.target_location_name,
-    targetNpcId: row.target_npc_id,
-    targetNpcName: row.target_npc_name,
-    targetItemId: row.target_item_id,
-    targetItemName: row.target_item_name,
-    targetCoordinates: row.target_coordinates ? JSON.parse(row.target_coordinates as string) : null,
-    targetQuantity: row.target_quantity,
-    completionConditions: row.completion_conditions ? JSON.parse(row.completion_conditions as string) : null,
-    failureConditions: row.failure_conditions ? JSON.parse(row.failure_conditions as string) : null,
-    timeLimitSeconds: row.time_limit_seconds,
-    completionXp: row.completion_xp,
-  }));
-
-  return c.json({
-    success: true,
-    data: {
-      missionId,
-      missionTitle: mission.title,
-      objectives,
-      total: objectives.length,
-      requiredCount: objectives.filter((o) => !o.isOptional).length,
-      optionalCount: objectives.filter((o) => o.isOptional).length,
-    },
-  });
-});
-
-/**
- * GET /missions/objectives/:objectiveId
- * Get specific objective with full details.
- */
-missionRoutes.get('/objectives/:objectiveId', async (c) => {
-  const db = c.env.DB;
-  const objectiveId = c.req.param('objectiveId');
-
-  const result = await db
-    .prepare(
-      `SELECT mo.*, md.title as mission_title, l.name as target_location_name,
-              n.name as target_npc_name, i.name as target_item_name
-       FROM mission_objectives mo
-       JOIN mission_definitions md ON mo.mission_definition_id = md.id
-       LEFT JOIN locations l ON mo.target_location_id = l.id
-       LEFT JOIN npc_definitions n ON mo.target_npc_id = n.id
-       LEFT JOIN item_definitions i ON mo.target_item_id = i.id
-       WHERE mo.id = ?`
-    )
-    .bind(objectiveId)
-    .first();
-
-  if (!result) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NOT_FOUND', message: 'Objective not found' }],
-    }, 404);
-  }
-
-  return c.json({
-    success: true,
-    data: {
-      objective: {
-        id: result.id,
-        missionDefinitionId: result.mission_definition_id,
-        missionTitle: result.mission_title,
-        sequenceOrder: result.sequence_order,
-        title: result.title,
-        description: result.description,
-        hintText: result.hint_text,
-        completionText: result.completion_text,
-        objectiveType: result.objective_type,
-        isOptional: result.is_optional === 1,
-        isHidden: result.is_hidden === 1,
-        isBonus: result.is_bonus === 1,
-        targetLocationId: result.target_location_id,
-        targetLocationName: result.target_location_name,
-        targetNpcId: result.target_npc_id,
-        targetNpcName: result.target_npc_name,
-        targetItemId: result.target_item_id,
-        targetItemName: result.target_item_name,
-        targetCoordinates: result.target_coordinates ? JSON.parse(result.target_coordinates as string) : null,
-        targetQuantity: result.target_quantity,
-        completionConditions: result.completion_conditions ? JSON.parse(result.completion_conditions as string) : null,
-        failureConditions: result.failure_conditions ? JSON.parse(result.failure_conditions as string) : null,
-        timeLimitSeconds: result.time_limit_seconds,
-        completionXp: result.completion_xp,
       },
     },
   });

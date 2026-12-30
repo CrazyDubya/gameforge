@@ -133,6 +133,11 @@ const TROUBLE: Array<[skill: string, title: string, text: string]> = [
   ['STEALTH', 'Wait out the search', 'Torches. Dogs. One bored drone.'],
 ];
 
+/** Cargo lost when a check goes wrong, in percent. It can be tried again. */
+export const CARGO_DAMAGE_PER_FAILURE = 10;
+/** Pay is multiplied by this for arriving in under three quarters of the time. */
+export const EARLY_BONUS = 1.1;
+
 export const JOBS_PER_DAY = 3;
 const PAY = [130, 270, 520, 760, 1000];
 const XP = [45, 85, 140, 190, 240];

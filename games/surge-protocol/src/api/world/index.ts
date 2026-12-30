@@ -303,26 +303,20 @@ worldRoutes.get('/locations/:id', requireCharacterMiddleware(), async (c) => {
     };
   });
 
-  // Get NPCs at this location
-  const npcs = await c.env.DB
-    .prepare(
-      `SELECT ni.id, nd.name, nd.npc_type, nd.is_vendor, nd.is_quest_giver
-       FROM npc_instances ni
-       JOIN npc_definitions nd ON ni.npc_definition_id = nd.id
-       WHERE ni.current_location_id = ?`
-    )
-    .bind(location.id as string)
-    .all();
-
-  // Get vendors at this location
-  const vendors = await c.env.DB
-    .prepare(
-      `SELECT v.id, v.name, v.vendor_type, v.specialty
-       FROM vendors v
-       WHERE v.location_id = ?`
-    )
-    .bind(location.id as string)
-    .all();
+  const [npcs, vendors] = await Promise.all([
+    c.env.DB
+      .prepare('SELECT id, name, npc_type, is_vendor, is_quest_giver FROM npc_definitions WHERE work_location_id = ?')
+      .bind(location.id as string)
+      .all(),
+    c.env.DB
+      .prepare(
+        `SELECT v.id, n.name, v.vendor_type, v.specialization
+         FROM vendor_inventories v LEFT JOIN npc_definitions n ON n.id = v.vendor_npc_id
+         WHERE v.location_id = ?`
+      )
+      .bind(location.id as string)
+      .all(),
+  ]);
 
   // Parse JSON fields
   const servicesOffered = location.services_offered

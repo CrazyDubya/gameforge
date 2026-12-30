@@ -819,8 +819,7 @@ All need a login, not a character.
 | `POST /api/settings/password` | `{ "current": "…", "next": "…" }`. Signs out the other devices |
 | `POST /api/settings/sign-out-others` | Just that |
 
-The last two return new tokens for this device. Others cannot refresh theirs any
-more; an access token they already have works until it expires, within the hour.
+The last two return new tokens for this device. Older ones stop working at once.
 
 Errors: `WRONG_PASSWORD`, `SAME_PASSWORD`, `CHANGED` (try again).
 
@@ -828,7 +827,24 @@ Errors: `WRONG_PASSWORD`, `SAME_PASSWORD`, `CHANGED` (try again).
 
 `GET /api/analytics?days=14` (7, 14 or 30) is the record of the selected
 character: deliveries and money per day, money by reason, jobs, and weather.
-Numbers about all players are for operators: `GET /internal/admin/stats`.
+Numbers about all players are for operators: `GET /internal/admin/stats`, and:
+
+### GET /api/balance
+What players do in the last `?days=30` (1 to 90), next to what the numbers should
+do. Needs an account with the role `ADMIN`, or the `X-Admin-Token` header; the page
+`/balance` shows it, linked from an operator's settings.
+
+| Field | Contents |
+|-------|----------|
+| `tiers` | Per tier: daily jobs as played and as expected (pay, cargo, undamaged), how many got there and after how many days and missions (of all time), and what couriers there hold, earned and spent |
+| `checks` | Skill checks of mission steps by tier and by skill: tries, share passed, share their odds promised |
+| `missions`, `fights` | Standing missions; fights by encounter and by the courier's tier |
+| `errands`, `loans`, `contracts`, `money` | Profit after repairs, how they ended, credits in and out by reason |
+
+What is expected comes from `src/game/balance.ts`. `npm run balance` prints it
+without a server or players, along with simulated fights and drone errands.
+
+To make somebody an operator: `UPDATE users SET role = 'ADMIN' WHERE email = '…'`.
 
 ---
 

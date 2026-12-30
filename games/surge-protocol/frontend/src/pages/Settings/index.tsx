@@ -51,6 +51,7 @@ export function Settings() {
         )}
         <div class={styles.actions}>
           <Link href="/select-character" class={styles.link}>Switch character</Link>
+          {account?.isOperator && <Link href="/balance" class={styles.link}>Balance report</Link>}
           <Button size="sm" variant="secondary" onClick={state.signOut}>Sign out</Button>
         </div>
       </Card>
@@ -130,7 +131,7 @@ function AccountForms({ state }: { state: State }) {
         </label>
         <Button type="submit" size="sm" disabled={state.isBusy || !current || next.length < 8}>Change password</Button>
       </form>
-      <p class={styles.muted}>A new password signs out your other devices within the hour. You can also do just that:</p>
+      <p class={styles.muted}>A new password signs out your other devices. You can also do just that:</p>
       <div class={styles.actions}>
         <Button size="sm" variant="secondary" disabled={state.isBusy} onClick={state.signOutOthers}>Sign out other devices</Button>
       </div>

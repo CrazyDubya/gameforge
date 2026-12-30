@@ -27,13 +27,13 @@ import { getAttributeModifier } from '../../game/mechanics/dice';
 export const COOLDOWN_MINUTES = 30;
 /** Losing leaves this share of full health, and the ambulance sends a bill. */
 const DEFEAT_HEALTH = 0.25;
-const DEFEAT_BILL = 40;
+export const DEFEAT_BILL = 40;
 /** First aid is free up to this share of full health. Past it, 1 credit a point. */
 const FREE_HEALTH = 0.5;
 /** What a mission's cargo suffers */
-const CARGO_DAMAGE: Record<Outcome, number> = { VICTORY: 0, RETREAT: 10, DEFEAT: 25 };
+export const CARGO_DAMAGE: Record<Outcome, number> = { VICTORY: 0, RETREAT: 10, DEFEAT: 25 };
 
-const ISSUED: Record<WeaponKind, Weapon> = {
+export const ISSUED: Record<WeaponKind, Weapon> = {
   melee: { name: 'Shock Baton', kind: 'melee', damage: 6, accuracy: 1 },
   ranged: { name: 'Dart Pistol', kind: 'ranged', damage: 4, accuracy: 0, range: 4 },
 };
@@ -259,10 +259,11 @@ export async function getFight(db: D1Database, characterId: string, fightId: str
 }
 
 async function openFight(db: D1Database, characterId: string, encounter: EncounterRow, mission: MissionLink | null) {
-  const { fighter, ability } = await loadCourier(db, characterId);
+  const { fighter, ability, tier } = await loadCourier(db, characterId);
   if (fighter.hp <= 0) throw new FightError('TOO_HURT', 'Get patched up before you fight');
 
   const fight = createFight(fighter, JSON.parse(encounter.enemy_spawn_groups), encounter.retreat_possible === 1, ability);
+  fight.tier = tier;
   const id = nanoid();
   const saved = pack(fight, mission, null);
   // combat_instances allows one open fight per character

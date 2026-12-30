@@ -17,6 +17,8 @@ export interface Account {
   email: string;
   displayName: string | null;
   createdAt: string;
+  /** Runs the game, so they may see /balance */
+  isOperator: boolean;
 }
 
 export interface SettingsResponse {

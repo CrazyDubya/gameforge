@@ -22,4 +22,5 @@ export { useProgression, type ProgressionState } from './useProgression';
 export { useWarTheater } from './useWarTheater';
 export { useNow } from './useNow';
 export { useSettings } from './useSettings';
+export { useBalance } from './useBalance';
 export { useRecord } from './useRecord';

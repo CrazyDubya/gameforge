@@ -42,9 +42,9 @@ export function useSettings() {
     rename: (name: string) =>
       run(() => renameAccount(name.trim() || null), name.trim() ? `Hello, ${name.trim()}.` : 'Name removed.'),
     changePassword: (current: string, next: string) =>
-      run(async () => setTokens(await settingsService.changePassword(current, next)), 'Password changed. Other devices are signed out within the hour.'),
+      run(async () => setTokens(await settingsService.changePassword(current, next)), 'Password changed. Other devices are signed out.'),
     signOutOthers: () =>
-      run(async () => setTokens(await settingsService.signOutOthers()), 'Other devices are signed out within the hour.'),
+      run(async () => setTokens(await settingsService.signOutOthers()), 'Other devices are signed out.'),
     signOut: () => authService.logout(),
   };
 }

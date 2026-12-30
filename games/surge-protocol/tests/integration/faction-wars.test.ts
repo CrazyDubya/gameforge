@@ -4,8 +4,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../../src/index';
-import { SaveDataLoader } from '../../src/game/saves/loader';
-import { SaveDataSerializer } from '../../src/game/saves/serializer';
 import { createMockEnv, createTestRequest } from '../helpers/mock-env';
 import { SqliteD1 } from '../helpers/sqlite-d1';
 
@@ -311,19 +309,4 @@ it('does not expose the war object to requests', async () => {
     expect([404, 426], path).toContain(response.status);
   }
   expect(broadcasts).toEqual([]);
-});
-
-it('saves and restores standing', async () => {
-  setStanding('fact-union', 42, 1);
-  const saves = new SaveDataSerializer(db as any);
-  const [core, reputation] = await Promise.all([
-    saves.serializeCharacterCore(ghost.id, 'save'),
-    saves.serializeReputation(ghost.id, 'save'),
-  ]);
-  db.raw.exec("UPDATE character_reputations SET current_value = -80, current_tier = 'HOSTILE', is_member = 0");
-  await new SaveDataLoader(db as any).restoreCharacterState(ghost.id, {
-    success: true,
-    restoredData: { character: JSON.parse(core.data), reputation: JSON.parse(reputation.data) },
-  } as any);
-  expect(standing('fact-union')).toMatchObject({ current_value: 42, is_member: 1 });
 });

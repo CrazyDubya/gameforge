@@ -17,6 +17,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
+import { moneyStatements } from '../../db/money';
 import { nanoid } from 'nanoid';
 import {
   authMiddleware,
@@ -80,6 +81,12 @@ function generateLicensePlate(): string {
 // =============================================================================
 // ROUTES
 // =============================================================================
+
+/** Two requests at once: the first statement of a batch decides, and the money follows only if it did something. */
+const CAN_PAY = '(SELECT primary_currency_balance FROM character_finances WHERE character_id = ?) >= ?';
+const CLAIMED = { sql: 'changes() = 1', params: [] };
+const wasClaimed = (result?: D1Result) => (result?.meta.changes ?? 0) > 0;
+const CHANGED = { success: false, errors: [{ code: 'CHANGED', message: 'Something changed in between. Try again.' }] };
 
 export const vehicleRoutes = new Hono<{ Bindings: Bindings; Variables: AuthVariables }>();
 
@@ -200,7 +207,7 @@ vehicleRoutes.get('/catalog/:id', async (c) => {
  * Get character's owned vehicles.
  */
 vehicleRoutes.get('/owned', requireCharacterMiddleware(), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
 
   const result = await c.env.DB
     .prepare(`
@@ -243,7 +250,7 @@ vehicleRoutes.get('/owned', requireCharacterMiddleware(), async (c) => {
  * Get character's currently active vehicle.
  */
 vehicleRoutes.get('/active', requireCharacterMiddleware(), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
 
   const character = await c.env.DB
     .prepare(`SELECT active_vehicle_id FROM characters WHERE id = ?`)
@@ -292,7 +299,7 @@ vehicleRoutes.get('/active', requireCharacterMiddleware(), async (c) => {
  * Purchase a new vehicle.
  */
 vehicleRoutes.post('/purchase', requireCharacterMiddleware(), zValidator('json', purchaseSchema), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
   const body = c.req.valid('json');
 
   // Get vehicle definition
@@ -355,15 +362,7 @@ vehicleRoutes.post('/purchase', requireCharacterMiddleware(), zValidator('json',
   const vin = generateVIN();
   const licensePlate = generateLicensePlate();
 
-  await c.env.DB.batch([
-    // Deduct credits
-    c.env.DB.prepare(`
-      UPDATE character_finances
-      SET primary_currency_balance = primary_currency_balance - ?
-      WHERE character_id = ?
-    `).bind(vehicleDef.base_price, characterId),
-
-    // Create vehicle
+  const [bought] = await c.env.DB.batch([
     c.env.DB.prepare(`
       INSERT INTO character_vehicles (
         id, character_id, vehicle_definition_id, acquired_at,
@@ -373,33 +372,26 @@ vehicleRoutes.post('/purchase', requireCharacterMiddleware(), zValidator('json',
         ownership_type, owned_outright, insured,
         corporate_issued, corporate_tracked, transponder_disabled,
         total_deliveries, total_distance_km, accidents
-      ) VALUES (?, ?, ?, datetime('now'),
+      ) SELECT ?, ?, ?, datetime('now'),
         ?, ?, ?, 1,
         ?, ?, 0, 0,
         ?, ?,
         'PURCHASED', 1, 0,
         0, 0, 0,
         0, 0, 0
-      )
+      WHERE ${CAN_PAY}
     `).bind(
       vehicleId, characterId, vehicleDef.id,
       body.customName || null, licensePlate, vin,
       vehicleDef.max_hull_points, vehicleDef.fuel_capacity,
-      body.paintPrimary || '#333333', body.paintSecondary || '#666666'
+      body.paintPrimary || '#333333', body.paintSecondary || '#666666',
+      characterId, vehicleDef.base_price
     ),
-
-    // Log transaction
-    c.env.DB.prepare(`
-      INSERT INTO financial_transactions (
-        id, character_id, transaction_type, currency_id, amount,
-        is_income, balance_after, source_type, source_name, description, occurred_at
-      ) VALUES (?, ?, 'PURCHASE', 'CRED', ?, 0, ?, 'VENDOR', 'Vehicle Dealer', ?, datetime('now'))
-    `).bind(
-      nanoid(), characterId, vehicleDef.base_price,
-      credits - vehicleDef.base_price,
-      `Purchased ${vehicleDef.name}`
-    ),
+    ...moneyStatements(c.env.DB, {
+      characterId, type: 'PURCHASE', change: -vehicleDef.base_price, description: `Purchased ${vehicleDef.name}`,
+    }, CLAIMED),
   ]);
+  if (!wasClaimed(bought)) return c.json(CHANGED, 409);
 
   // If this is the first vehicle, set it as active
   const existingVehicles = await c.env.DB
@@ -432,7 +424,7 @@ vehicleRoutes.post('/purchase', requireCharacterMiddleware(), zValidator('json',
  * Set a vehicle as the active vehicle.
  */
 vehicleRoutes.post('/:id/select', requireCharacterMiddleware(), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
   const vehicleId = c.req.param('id');
 
   // Verify ownership
@@ -490,7 +482,7 @@ vehicleRoutes.post('/:id/select', requireCharacterMiddleware(), async (c) => {
  * Customize a vehicle (name, colors).
  */
 vehicleRoutes.patch('/:id', requireCharacterMiddleware(), zValidator('json', customizeSchema), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
   const vehicleId = c.req.param('id');
   const body = c.req.valid('json');
 
@@ -549,7 +541,7 @@ vehicleRoutes.patch('/:id', requireCharacterMiddleware(), zValidator('json', cus
  * Refuel a vehicle.
  */
 vehicleRoutes.post('/:id/refuel', requireCharacterMiddleware(), zValidator('json', refuelSchema), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
   const vehicleId = c.req.param('id');
   const body = c.req.valid('json');
 
@@ -623,25 +615,16 @@ vehicleRoutes.post('/:id/refuel', requireCharacterMiddleware(), zValidator('json
   // Refuel
   const newFuelLevel = currentFuel + fuelNeeded;
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(`
-      UPDATE character_vehicles SET current_fuel = ? WHERE id = ?
-    `).bind(newFuelLevel, vehicleId),
-
-    c.env.DB.prepare(`
-      UPDATE character_finances SET primary_currency_balance = primary_currency_balance - ? WHERE character_id = ?
-    `).bind(totalCost, characterId),
-
-    c.env.DB.prepare(`
-      INSERT INTO financial_transactions (
-        id, character_id, transaction_type, currency_id, amount,
-        is_income, balance_after, source_type, source_name, description, occurred_at
-      ) VALUES (?, ?, 'PURCHASE', 'CRED', ?, 0, ?, 'VENDOR', 'Fuel Station', ?, datetime('now'))
-    `).bind(
-      nanoid(), characterId, totalCost, credits - totalCost,
-      `Refueled ${vehicle.custom_name || vehicle.definition_name} (${fuelNeeded.toFixed(1)}L)`
-    ),
+  const [filled] = await c.env.DB.batch([
+    c.env.DB
+      .prepare(`UPDATE character_vehicles SET current_fuel = ? WHERE id = ? AND current_fuel = ? AND ${CAN_PAY}`)
+      .bind(newFuelLevel, vehicleId, currentFuel, characterId, totalCost),
+    ...moneyStatements(c.env.DB, {
+      characterId, type: 'PURCHASE', change: -totalCost,
+      description: `Refueled ${vehicle.custom_name || vehicle.definition_name} (${fuelNeeded.toFixed(1)}L)`,
+    }, CLAIMED),
   ]);
+  if (!wasClaimed(filled)) return c.json(CHANGED, 409);
 
   return c.json({
     success: true,
@@ -660,7 +643,7 @@ vehicleRoutes.post('/:id/refuel', requireCharacterMiddleware(), zValidator('json
  * Repair a damaged vehicle.
  */
 vehicleRoutes.post('/:id/repair', requireCharacterMiddleware(), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
   const vehicleId = c.req.param('id');
 
   // Get vehicle with definition
@@ -717,25 +700,19 @@ vehicleRoutes.post('/:id/repair', requireCharacterMiddleware(), async (c) => {
   }
 
   // Repair vehicle
-  await c.env.DB.batch([
-    c.env.DB.prepare(`
-      UPDATE character_vehicles SET current_hull_points = ?, is_damaged = 0 WHERE id = ?
-    `).bind(maxHull, vehicleId),
-
-    c.env.DB.prepare(`
-      UPDATE character_finances SET primary_currency_balance = primary_currency_balance - ? WHERE character_id = ?
-    `).bind(repairCost, characterId),
-
-    c.env.DB.prepare(`
-      INSERT INTO financial_transactions (
-        id, character_id, transaction_type, currency_id, amount,
-        is_income, balance_after, source_type, source_name, description, occurred_at
-      ) VALUES (?, ?, 'REPAIR', 'CRED', ?, 0, ?, 'VENDOR', 'Mechanic Shop', ?, datetime('now'))
-    `).bind(
-      nanoid(), characterId, repairCost, credits - repairCost,
-      `Repaired ${vehicle.custom_name || vehicle.definition_name} (${Math.round(damagePercent * 100)}% damage)`
-    ),
+  const [repaired] = await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        `UPDATE character_vehicles SET current_hull_points = ?, is_damaged = 0
+         WHERE id = ? AND current_hull_points = ? AND ${CAN_PAY}`
+      )
+      .bind(maxHull, vehicleId, currentHull, characterId, repairCost),
+    ...moneyStatements(c.env.DB, {
+      characterId, type: 'REPAIR', change: -repairCost,
+      description: `Repaired ${vehicle.custom_name || vehicle.definition_name} (${Math.round(damagePercent * 100)}% damage)`,
+    }, CLAIMED),
   ]);
+  if (!wasClaimed(repaired)) return c.json(CHANGED, 409);
 
   return c.json({
     success: true,
@@ -754,13 +731,13 @@ vehicleRoutes.post('/:id/repair', requireCharacterMiddleware(), async (c) => {
  * Sell a vehicle.
  */
 vehicleRoutes.post('/:id/sell', requireCharacterMiddleware(), async (c) => {
-  const characterId = c.get('characterId');
+  const characterId = c.get('characterId')!;
   const vehicleId = c.req.param('id');
 
   // Get vehicle with definition
   const vehicle = await c.env.DB
     .prepare(`
-      SELECT cv.*, vd.base_price, vd.name as definition_name
+      SELECT cv.*, vd.base_price, vd.max_hull_points, vd.name as definition_name
       FROM character_vehicles cv
       JOIN vehicle_definitions vd ON cv.vehicle_definition_id = vd.id
       WHERE cv.id = ? AND cv.character_id = ?
@@ -773,6 +750,13 @@ vehicleRoutes.post('/:id/sell', requireCharacterMiddleware(), async (c) => {
       success: false,
       errors: [{ code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found or not owned' }],
     }, 404);
+  }
+
+  if (vehicle.corporate_issued) {
+    return c.json({
+      success: false,
+      errors: [{ code: 'NOT_YOURS', message: 'That one belongs to the company.' }],
+    }, 422);
   }
 
   // Check if it's the active vehicle
@@ -803,23 +787,18 @@ vehicleRoutes.post('/:id/sell', requireCharacterMiddleware(), async (c) => {
   const credits = (finances?.credits as number) || 0;
 
   // Sell vehicle
-  await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM character_vehicles WHERE id = ?`).bind(vehicleId),
-
-    c.env.DB.prepare(`
-      UPDATE character_finances SET primary_currency_balance = primary_currency_balance + ? WHERE character_id = ?
-    `).bind(sellPrice, characterId),
-
-    c.env.DB.prepare(`
-      INSERT INTO financial_transactions (
-        id, character_id, transaction_type, currency_id, amount,
-        is_income, balance_after, source_type, source_name, description, occurred_at
-      ) VALUES (?, ?, 'SALE', 'CRED', ?, 1, ?, 'VENDOR', 'Vehicle Dealer', ?, datetime('now'))
-    `).bind(
-      nanoid(), characterId, sellPrice, credits + sellPrice,
-      `Sold ${vehicle.custom_name || vehicle.definition_name}`
-    ),
+  const [sold] = await c.env.DB.batch([
+    c.env.DB
+      .prepare(
+        `DELETE FROM character_vehicles WHERE id = ? AND character_id = ?
+         AND id IS NOT (SELECT active_vehicle_id FROM characters WHERE id = ?)`
+      )
+      .bind(vehicleId, characterId, characterId),
+    ...moneyStatements(c.env.DB, {
+      characterId, type: 'SALE', change: sellPrice, description: `Sold ${vehicle.custom_name || vehicle.definition_name}`,
+    }, CLAIMED),
   ]);
+  if (!wasClaimed(sold)) return c.json(CHANGED, 409);
 
   return c.json({
     success: true,

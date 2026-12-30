@@ -142,16 +142,16 @@ function DayChart({ days, measure }: { days: RecordDay[]; measure: Measure }) {
   );
 }
 
-function Rows({ head, rows, empty }: { head: string[]; rows: string[][]; empty: string }) {
+export function Rows({ head, rows, empty }: { head: string[]; rows: string[][]; empty: string }) {
   if (rows.length === 0) return <p class={styles.muted}>{empty}</p>;
   return (
     <table class={styles.table}>
-      <thead><tr>{head.map((h, i) => (i ? <th key={h}>{h}</th> : <td key="corner" />))}</tr></thead>
+      <thead><tr>{head.map((h, i) => (h ? <th key={i}>{h}</th> : <td key={i} />))}</tr></thead>
       <tbody>
         {rows.map(([name, ...cells]) => (
           <tr key={name}>
             <th scope="row">{name}</th>
-            {cells.map((cell, i) => <td key={head[i + 1]}>{cell}</td>)}
+            {cells.map((cell, i) => <td key={i}>{cell}</td>)}
           </tr>
         ))}
       </tbody>
@@ -166,7 +166,7 @@ interface ChoiceProps<T> {
   onChange: (value: T) => void;
 }
 
-function Choice<T extends string | number>({ label, options, value, onChange }: ChoiceProps<T>) {
+export function Choice<T extends string | number>({ label, options, value, onChange }: ChoiceProps<T>) {
   return (
     <div class={styles.choice} role="group" aria-label={label}>
       {options.map((o) => (

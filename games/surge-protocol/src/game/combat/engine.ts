@@ -74,6 +74,8 @@ export interface Fight {
   acted: boolean;
   /** What the courier's track gives them, once per fight */
   ability?: Ability & { used: boolean };
+  /** The courier's tier when it started, for the balance report */
+  tier?: number;
   outcome: Outcome | null;
   damageDealt: number;
   damageTaken: number;

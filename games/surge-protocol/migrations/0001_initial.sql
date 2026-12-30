@@ -6074,3 +6074,17 @@ INSERT OR IGNORE INTO achievement_definitions (id, code, name, description, cate
 ('ach-old-faithful', 'OLD_FAITHFUL', 'Old Faithful', 'Deliver 25 daily jobs.', 'Deliveries', 'DAILY_JOBS', 25, 25, 75, 400, 'Old Faithful'),
 ('ach-neither-rain', 'NEITHER_RAIN', 'Neither Rain', 'Deliver in a storm or in acid rain.', 'Deliveries', 'FOUL_WEATHER', 1, 5, 10, 25, NULL),
 ('ach-stormcrow', 'STORMCROW', 'Stormcrow', 'Deliver 10 times in a storm or in acid rain.', 'Deliveries', 'FOUL_WEATHER', 10, 25, 75, 400, 'The Stormcrow');
+
+-- What operators did, written by middleware/admin.ts
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource TEXT,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    ip_address TEXT,
+    auth_method TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_log_created ON admin_audit_log(created_at);

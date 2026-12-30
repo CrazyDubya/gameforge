@@ -31,8 +31,6 @@
  * - DELETE /social/crews/:crewId/members/:memberId - Kick member
  * - POST /social/crews/:crewId/leave - Leave crew
  * - GET /social/crews/:crewId/bank - Get crew bank
- * - POST /social/crews/:crewId/bank/deposit - Deposit to crew bank
- * - POST /social/crews/:crewId/bank/withdraw - Withdraw from crew bank
  * - GET /social/my-crew - Get player's current crew
  */
 
@@ -174,11 +172,6 @@ const updateCrewSchema = z.object({
 const applyToCrewSchema = z.object({
   message: z.string().max(500).optional(),
   answers: z.record(z.string()).optional(),
-});
-
-const bankTransactionSchema = z.object({
-  amount: z.number().int().min(1),
-  note: z.string().max(200).optional(),
 });
 
 // =============================================================================
@@ -1796,137 +1789,6 @@ socialRoutes.get('/crews/:crewId/bank', async (c) => {
       withdrawLimit: membership.bank_withdraw_limit,
       // In full implementation, would include recent transactions
       recentTransactions: [],
-    },
-  });
-});
-
-/**
- * POST /social/crews/:crewId/bank/deposit
- * Deposit credits to crew bank.
- */
-socialRoutes.post('/crews/:crewId/bank/deposit', zValidator('json', bankTransactionSchema), async (c) => {
-  const userId = c.get('userId');
-  const crewId = c.req.param('crewId');
-  const { amount, note } = c.req.valid('json');
-
-  if (!userId) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NO_PLAYER', message: 'Player profile required' }],
-    }, 400);
-  }
-
-  // Check membership
-  const membership = await c.env.DB
-    .prepare(
-      `SELECT id FROM crew_memberships
-       WHERE crew_id = ? AND player_id = ? AND is_active = 1`
-    )
-    .bind(crewId, userId)
-    .first<{ id: string }>();
-
-  if (!membership) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NOT_IN_CREW', message: 'Not a member of this crew' }],
-    }, 400);
-  }
-
-  // Check player has funds (simplified - would check character_finances)
-  // For now, just update crew bank
-
-  await c.env.DB
-    .prepare('UPDATE crews SET crew_bank_balance = crew_bank_balance + ? WHERE id = ?')
-    .bind(amount, crewId)
-    .run();
-
-  // Update contribution tracking
-  await c.env.DB
-    .prepare(
-      `UPDATE crew_memberships
-       SET credits_contributed = credits_contributed + ?
-       WHERE id = ?`
-    )
-    .bind(amount, membership.id)
-    .run();
-
-  return c.json({
-    success: true,
-    data: {
-      deposited: amount,
-      note,
-      message: `Deposited ${amount} credits to crew bank`,
-    },
-  });
-});
-
-/**
- * POST /social/crews/:crewId/bank/withdraw
- * Withdraw credits from crew bank.
- */
-socialRoutes.post('/crews/:crewId/bank/withdraw', zValidator('json', bankTransactionSchema), async (c) => {
-  const userId = c.get('userId');
-  const crewId = c.req.param('crewId');
-  const { amount, note } = c.req.valid('json');
-
-  if (!userId) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NO_PLAYER', message: 'Player profile required' }],
-    }, 400);
-  }
-
-  // Check membership and permissions
-  const membership = await c.env.DB
-    .prepare(
-      `SELECT can_access_bank, bank_withdraw_limit FROM crew_memberships
-       WHERE crew_id = ? AND player_id = ? AND is_active = 1`
-    )
-    .bind(crewId, userId)
-    .first<{ can_access_bank: number; bank_withdraw_limit: number }>();
-
-  if (!membership?.can_access_bank) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'NO_PERMISSION', message: 'No permission to access crew bank' }],
-    }, 403);
-  }
-
-  if (amount > membership.bank_withdraw_limit) {
-    return c.json({
-      success: false,
-      errors: [{
-        code: 'EXCEEDS_LIMIT',
-        message: `Withdrawal exceeds limit of ${membership.bank_withdraw_limit}`,
-      }],
-    }, 400);
-  }
-
-  // Check crew has funds
-  const crew = await c.env.DB
-    .prepare('SELECT crew_bank_balance FROM crews WHERE id = ?')
-    .bind(crewId)
-    .first<{ crew_bank_balance: number }>();
-
-  if (!crew || crew.crew_bank_balance < amount) {
-    return c.json({
-      success: false,
-      errors: [{ code: 'INSUFFICIENT_FUNDS', message: 'Crew bank has insufficient funds' }],
-    }, 400);
-  }
-
-  await c.env.DB
-    .prepare('UPDATE crews SET crew_bank_balance = crew_bank_balance - ? WHERE id = ?')
-    .bind(amount, crewId)
-    .run();
-
-  return c.json({
-    success: true,
-    data: {
-      withdrawn: amount,
-      note,
-      newBalance: crew.crew_bank_balance - amount,
-      message: `Withdrew ${amount} credits from crew bank`,
     },
   });
 });
