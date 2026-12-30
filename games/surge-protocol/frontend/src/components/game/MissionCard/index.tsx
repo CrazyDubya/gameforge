@@ -106,6 +106,12 @@ export function MissionCard({
           )
         )}
 
+        {isAvailable && (mission.repeatPay ?? 1) < 1 && (
+          <p class={styles.warning}>
+            You already did this today, so it pays {Math.round(mission.repeatPay! * 100)}%. Full pay again tomorrow.
+          </p>
+        )}
+
         {isAvailable && mission.extra && (
           <p class={styles.bonus}>Plus a {mission.extra} if nothing breaks.</p>
         )}

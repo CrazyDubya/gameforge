@@ -273,7 +273,7 @@ export async function send(db: D1Database, characterId: string, me: Pilot, id: s
   if (drone.following) await requireFree(db, characterId);
 
   const now = Date.now();
-  const { credits, damage } = flyErrand(errand, me.hacking, WEATHER[weatherNow()].droneRisk);
+  const { credits, damage } = flyErrand(errand, findModel(drone.model)!, me.hacking, WEATHER[weatherNow()].droneRisk);
   const errandId = nanoid();
   // The indexes allow one errand per drone, and each errand once a day
   const [sent] = await db.batch([

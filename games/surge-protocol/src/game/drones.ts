@@ -18,6 +18,8 @@ export interface DroneModel {
   cushionsCargo?: boolean;
   /** Added to your armor in fights */
   armor?: number;
+  /** Errands wear it half as much */
+  sturdy?: boolean;
 }
 
 export const DRONES = {
@@ -41,9 +43,9 @@ export const DRONES = {
   },
   HORNET: {
     name: 'Hornet',
-    about: 'Ex-security. It still announces that you are trespassing.',
+    about: 'Ex-security. It still announces that you are trespassing. Built to be shot at: errands wear it half as much.',
     help: '+1 armor in fights',
-    price: 1800, minTier: 3, armor: 1,
+    price: 1800, minTier: 3, armor: 1, sturdy: true,
   },
 } satisfies Record<string, DroneModel>;
 
@@ -71,7 +73,7 @@ export const ERRANDS: Record<string, Errand> = {
   STREET: {
     name: 'Street photos',
     about: 'Traffic, roofs, who parks where. Somebody always buys it.',
-    models: ['MAGPIE', 'PELICAN', 'MOTH', 'HORNET'], hours: 1, credits: 20, xp: 0, standing: {}, risk: 10,
+    models: ['MAGPIE', 'PELICAN', 'MOTH', 'HORNET'], hours: 1, credits: 25, xp: 0, standing: {}, risk: 10,
   },
   CORNER: {
     name: 'Watch a corner',
@@ -81,7 +83,7 @@ export const ERRANDS: Record<string, Errand> = {
   PICKET: {
     name: 'Eyes on the picket line',
     about: 'The strikers want warning when the vans come. They pay in noodles, mostly.',
-    models: ['MAGPIE', 'HORNET'], hours: 2, credits: 25, xp: 5, standing: { 'fact-union': 1 }, risk: 20,
+    models: ['MAGPIE', 'HORNET'], hours: 2, credits: 35, xp: 5, standing: { 'fact-union': 1 }, risk: 20,
   },
   PHARMACY: {
     name: 'Pharmacy run',
@@ -114,11 +116,13 @@ export const riskOf = (errand: Errand, hacking: number, weather = 0) =>
 export const SMOOTH_DAMAGE = 3;
 
 /** What an errand will bring, decided when the drone leaves. Trouble halves the pay. */
-export function flyErrand(errand: Errand, hacking: number, weather = 0, random = Math.random) {
+export function flyErrand(errand: Errand, model: DroneModel, hacking: number, weather = 0, random = Math.random) {
   const trouble = random() * 100 < riskOf(errand, hacking, weather);
-  return trouble
-    ? { credits: Math.floor(errand.credits / 2), damage: 25 + Math.floor(random() * 21) }
-    : { credits: errand.credits, damage: SMOOTH_DAMAGE };
+  const damage = trouble ? 25 + Math.floor(random() * 21) : SMOOTH_DAMAGE;
+  return {
+    credits: trouble ? Math.floor(errand.credits / 2) : errand.credits,
+    damage: model.sturdy ? Math.ceil(damage / 2) : damage,
+  };
 }
 
 /** Below this a drone cannot leave on an errand. At 0 it does not help either. */

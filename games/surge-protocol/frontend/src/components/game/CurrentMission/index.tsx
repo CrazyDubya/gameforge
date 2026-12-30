@@ -43,6 +43,9 @@ export function CurrentMission() {
             <Badge variant="success" size="sm">Delivered</Badge>
             {payout.perfect && <Badge variant="algorithm" size="sm">Perfect condition</Badge>}
             {payout.timeBonus && <Badge variant="default" size="sm">Early bonus</Badge>}
+            {(payout.repeatPay ?? 1) < 1 && (
+              <Badge variant="warning" size="sm">Done before today: {Math.round(payout.repeatPay! * 100)}% pay</Badge>
+            )}
           </div>
           <h3 class={styles.title}>{payout.title}</h3>
           <dl class={styles.figures}>

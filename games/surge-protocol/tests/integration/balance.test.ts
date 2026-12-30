@@ -5,8 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSkillCheckData } from '../../src/db';
 import { checkBonus, expectJob, expectTier, typicalCourier, type TierPoints } from '../../src/game/balance';
+import { DRONES, ERRANDS, flyErrand, REPAIR_SHARE, type DroneModel } from '../../src/game/drones';
 import { WEATHER } from '../../src/game/weather';
 import app from '../../src/index';
+import { simulate } from '../../scripts/fight-bot';
 import { createMockEnv, createTestRequest } from '../helpers/mock-env';
 import { SqliteD1 } from '../helpers/sqlite-d1';
 
@@ -86,6 +88,39 @@ describe('what the numbers should do', () => {
       pay += 1000 * 1.1 * (1 + weather.pay) * (1 - Math.min(0.5, (100 - cargo) / 100));
     }
     expect(Math.abs(pay / games / expected.pay - 1)).toBeLessThan(0.02);
+  });
+
+  it('asks about the same of a courier at every tier', () => {
+    for (let tier = 1; tier <= 10; tier++) {
+      const { pass } = expectTier(tier, points());
+      expect(pass, `tier ${tier}`).toBeGreaterThan(0.58);
+      expect(pass, `tier ${tier}`).toBeLessThan(0.8);
+    }
+  });
+
+  it('makes the first fights easy and the harder ones not', () => {
+    const won = (id: string, tier: number) => {
+      const { enemies } = row(`SELECT enemy_spawn_groups AS enemies FROM combat_encounters WHERE id = '${id}'`);
+      return simulate(typicalCourier(tier, points()), JSON.parse(enemies), 200).filter((f) => f.outcome === 'VICTORY').length / 200;
+    };
+    expect(won('enc-toll', 1)).toBeGreaterThan(0.9);
+    expect(won('enc-repo', 3)).toBeLessThan(0.85); // untrained, and never heals
+    expect(won('enc-repo', 3)).toBeGreaterThan(0.4);
+  });
+
+  it('has every errand earn more than it costs in repairs', () => {
+    for (const errand of Object.values(ERRANDS)) {
+      for (const code of errand.models) {
+        const model: DroneModel = DRONES[code];
+        const net = (roll: number) => {
+          const { credits: paid, damage } = flyErrand(errand, model, 0, 0, () => roll);
+          return paid - (damage * model.price * REPAIR_SHARE) / 100;
+        };
+        // Trouble does 25 to 45 damage: 35 on average
+        const worst = errand.credits / 2 - ((model.sturdy ? 17.5 : 35) * model.price * REPAIR_SHARE) / 100;
+        expect((errand.risk * worst + (100 - errand.risk) * net(0.99)) / 100, `${code} on ${errand.name}`).toBeGreaterThan(3);
+      }
+    }
   });
 
   it('pays more at every tier, with a fair chance at every check', () => {
@@ -216,5 +251,40 @@ describe('vehicles', () => {
     const both = await Promise.all([buy(), buy()]);
     expect(both.filter((b) => b.status === 201)).toHaveLength(1);
     expect(credits()).toBe(0);
+  });
+});
+
+describe('the same mission again on one day', () => {
+  const NOODLES = 'msn-noodles';
+  const offer = async () => (await ghost.call('GET', '/missions/available')).data.missions.find((m: any) => m.id === NOODLES);
+  async function deliver() {
+    const { data } = await ghost.call('POST', `/missions/${NOODLES}/accept`);
+    run('UPDATE mission_checkpoints SET is_completed = 1');
+    return (await ghost.call('POST', `/missions/${data.instance.id}/complete`, { outcome: 'SUCCESS' })).data.rewards;
+  }
+
+  it('pays less each time, says so before, and is back to normal the next day', async () => {
+    const full = await offer();
+    expect(full.repeat_pay).toBe(1);
+    const paid = [];
+    for (const share of [1, 0.5, 0.25, 0.1, 0.1]) {
+      expect(await offer()).toMatchObject({ repeat_pay: share, effective_xp: Math.round(full.base_xp * share) });
+      const rewards = await deliver();
+      expect(rewards.repeatPay).toBe(share);
+      paid.push([rewards.credits, rewards.xp]);
+    }
+    expect(paid.slice(0, 4)).toEqual([[66, 25], [33, 12], [16, 6], [6, 2]]);
+    // Another mission is not affected
+    const other = (await ghost.call('GET', '/missions/available')).data.missions.find((m: any) => m.id === 'msn-clinic');
+    expect(other.repeat_pay).toBe(1);
+
+    run("UPDATE character_missions SET completed_at = '2020-01-01T10:00:00.000Z'");
+    expect((await offer()).repeat_pay).toBe(1);
+  });
+
+  it('does not count runs that were given up', async () => {
+    const { data } = await ghost.call('POST', `/missions/${NOODLES}/accept`);
+    await ghost.call('POST', `/missions/${data.instance.id}/abandon`);
+    expect((await offer()).repeat_pay).toBe(1);
   });
 });

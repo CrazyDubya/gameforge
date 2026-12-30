@@ -27,6 +27,7 @@ export function toMission(definition: MissionDefinition): Mission {
     },
     employer: definition.faction,
     standingBonus: definition.standingBonus,
+    repeatPay: definition.repeatPay,
     contractNote: definition.contractNote,
     lockedReason: definition.lockedReason,
     daily: definition.daily,

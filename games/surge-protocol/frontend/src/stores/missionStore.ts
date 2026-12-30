@@ -31,6 +31,8 @@ export interface MissionDefinition {
   faction?: { id: string; name: string };
   /** Extra pay for good standing with that faction: 0.05 is 5% */
   standingBonus?: number;
+  /** Share of the pay left after doing it today already: 0.5 is half */
+  repeatPay?: number;
   /** What the job does to a contract the player signed */
   contractNote?: { good: boolean; text: string };
   /** Why the player cannot take it yet */
@@ -109,6 +111,7 @@ export interface Payout {
   xp: number;
   ratingChange: number;
   timeBonus: boolean;
+  repeatPay?: number;
   perfect: boolean;
   cargoCondition: number;
   tierUp: boolean;

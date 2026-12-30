@@ -346,6 +346,11 @@ List available missions for character's tier.
 }
 ```
 
+Doing the same standing mission again on one day (UTC) pays less: 50%, then 25%,
+then 10% of the credits and XP. `repeat_pay` is the share it pays now and
+`effective_credits` and `effective_xp` include it; `rewards.repeatPay` is the share
+that was paid. Abandoned and failed runs do not count.
+
 ### GET /api/missions/active
 Get current active mission.
 

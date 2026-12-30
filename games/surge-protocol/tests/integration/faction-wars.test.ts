@@ -153,8 +153,13 @@ describe('faction work', () => {
       expect.objectContaining({ factionId: 'fact-union', change: 7, value: 7 }),
       expect.objectContaining({ factionId: 'fact-omni', change: -2, value: -2 }),
     ]);
+    // A new day each time: again on the same day pays less
+    const nextDay = () => db.raw.exec("UPDATE character_missions SET completed_at = '2020-01-01'");
+    nextDay();
     await deliver('msn-noodles');
+    nextDay();
     const third = await deliver('msn-noodles');
+    nextDay();
     expect(third.data.rewards.credits).toBe(66); // 60 + early bonus, no standing bonus yet
 
     const after = (await ghost.call('GET', '/missions/available')).data.missions;
