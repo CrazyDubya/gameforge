@@ -347,8 +347,8 @@ List available missions for character's tier.
 ```
 
 Doing the same standing mission again on one day (UTC) pays less: 50%, then 25%,
-then 10% of the credits and XP. `repeat_pay` is the share it pays now and
-`effective_credits` and `effective_xp` include it; `rewards.repeatPay` is the share
+then 10% of the credits, XP and standing. `repeat_pay` is the share it pays now and
+`effective_credits`, `effective_xp` and `reputation_reward` include it; `rewards.repeatPay` is the share
 that was paid. Abandoned and failed runs do not count.
 
 ### GET /api/missions/active
@@ -627,7 +627,7 @@ accounts, couriers at work, money in and out by reason, and how each mission,
 the daily jobs of each tier, and each weather go.
 
 ### POST /internal/tokens/create
-Create a scoped CF API token.
+Create a scoped CF API token. These routes are for operators too.
 
 ### POST /internal/tokens/revoke
 Revoke a CF API token.

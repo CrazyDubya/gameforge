@@ -312,18 +312,26 @@ async function closeFailedRun(
       )
       .bind(status === 'ABANDONED' ? 1 : 0, run.character_id),
     logEvent(db, run.id, `MISSION_${status}`, { ratingChange }),
-    ...reputationChanges(db, run.character_id, mission?.failure_reputation_penalty),
+    ...reputationChanges(db, run.character_id, parseReputationMap(mission?.failure_reputation_penalty)),
   ]);
   return ratingChange;
 }
 
-/** Statements for a mission's {faction id: change} column. */
+/** A {faction id: change} column for a run that pays this share, without what rounds to nothing. */
+const scaleReputation = (changes: string | null | undefined, share: number) =>
+  Object.fromEntries(
+    Object.entries(parseReputationMap(changes))
+      .map(([factionId, change]) => [factionId, Math.sign(change) * Math.round(Math.abs(change) * share)] as const)
+      .filter(([, change]) => change !== 0)
+  );
+
+/** Statements for a {faction id: change} column. */
 function reputationChanges(
   db: D1Database,
   characterId: string,
-  changes: string | null | undefined
+  changes: Record<string, number>
 ): D1PreparedStatement[] {
-  return Object.entries(parseReputationMap(changes)).map(([factionId, change]) =>
+  return Object.entries(changes).map(([factionId, change]) =>
     reputationStatement(db, characterId, factionId, change)
   );
 }
@@ -472,10 +480,10 @@ missionRoutes.get('/available', async (c) => {
       ...mission,
       faction: employer ? { id: employer, name: factionName(employer) } : null,
       reputation_reward: employer
-        ? parseReputationMap(mission.reputation_rewards)[employer] ?? 0
+        ? scaleReputation(mission.reputation_rewards, repeat)[employer] ?? 0
         : 0,
       standing_bonus: payBonus,
-      // Share of the pay and XP left after doing it today already
+      // Share of the pay, XP and standing left after doing it today already
       repeat_pay: repeat,
       contract_note: contractNote(contracts, employer),
       daily: mission.is_procedural === 1,
@@ -1038,12 +1046,12 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     }, 404);
   }
 
-  const reputationColumn =
+  const reputationChange =
     completion.outcome === 'SUCCESS'
-      ? mission.reputation_rewards
+      ? scaleReputation(mission.reputation_rewards, repeat)
       : completion.outcome === 'FAILURE'
-        ? mission.failure_reputation_penalty
-        : null;
+        ? parseReputationMap(mission.failure_reputation_penalty)
+        : {};
 
   const [extra] = perfect ? extraItems(mission) : [];
   const extraName = extra ? (await getItemNames(c.env.DB, [extra])).get(extra) ?? null : null;
@@ -1056,7 +1064,7 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
           { sql: '1', params: [] }
         )
       : []),
-    ...reputationChanges(c.env.DB, characterId, reputationColumn),
+    ...reputationChanges(c.env.DB, characterId, reputationChange),
     c.env.DB
       .prepare(
         `INSERT INTO character_finances (id, character_id, primary_currency_balance, total_earned_career)
@@ -1167,7 +1175,7 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
     getStandings(c.env.DB, characterId),
     getAllFactions(c.env.DB),
   ]);
-  const reputation = Object.entries(parseReputationMap(reputationColumn)).map(([factionId, change]) => {
+  const reputation = Object.entries(reputationChange).map(([factionId, change]) => {
     const value = standings.get(factionId) ?? 0;
     return {
       factionId,

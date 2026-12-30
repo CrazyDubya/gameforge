@@ -5,7 +5,6 @@
  */
 
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { tokenRoutes } from './api/tokens';
 import { authRoutes } from './api/auth';
@@ -33,7 +32,7 @@ import { balanceRoutes } from './api/balance';
 import { analyticsRoutes } from './api/analytics';
 import { enumRoutes } from './api/enums';
 import { describeWeather, weatherNow } from './game/weather';
-import { dynamicRateLimit } from './middleware/rateLimit';
+import { dynamicRateLimit, type RateLimitBindings } from './middleware/rateLimit';
 import { loggingMiddleware, Logger, RequestTimer } from './utils/logger';
 
 // Environment bindings
@@ -41,7 +40,6 @@ type Bindings = {
   // Cloudflare resources
   DB: D1Database;
   CACHE: KVNamespace;
-  ASSETS: R2Bucket;
 
   // Durable Objects
   WAR_THEATER: DurableObjectNamespace;
@@ -54,7 +52,7 @@ type Bindings = {
 
   // Config
   ENVIRONMENT: string;
-};
+} & RateLimitBindings;
 
 // Context variables set by middleware
 type Variables = {
@@ -66,7 +64,6 @@ type Variables = {
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
 // Global middleware
-app.use('*', cors());
 app.use('*', loggingMiddleware());
 
 // Rate limiting for API routes
@@ -81,7 +78,7 @@ app.get('/health', (c) => {
   });
 });
 
-// Internal routes (should be protected in production)
+// For operators
 app.route('/internal/tokens', tokenRoutes);
 app.route('/internal/admin', adminRoutes);
 
