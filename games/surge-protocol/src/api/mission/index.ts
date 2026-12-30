@@ -49,8 +49,8 @@ import {
   getRunWeather,
   parseCheckpointData,
 } from './checkpoints';
-import { CARGO_DAMAGE_PER_FAILURE, EARLY_BONUS } from '../../game/jobs';
-import { getDailyJobs, jobProblem } from './jobs';
+import { CARGO_DAMAGE_PER_FAILURE, EARLY_BONUS, repeatPay } from '../../game/jobs';
+import { getDailyJobs, getDoneToday, jobProblem } from './jobs';
 import { describeWeather, WEATHER, weatherEffects, weatherNow } from '../../game/weather';
 import { giveItemStatements, ledgerStatement } from '../../db/money';
 import { FightError, startMissionFight } from '../combat/fights';
@@ -446,12 +446,13 @@ missionRoutes.get('/available', async (c) => {
   const activeEvents = await getActiveDistrictEvents(c.env.CACHE, districtId);
   const modifiers = getEffectiveModifiers(activeEvents);
 
-  const [vehicle, factions, standings, chenBonus, contracts] = await Promise.all([
+  const [vehicle, factions, standings, chenBonus, contracts, doneToday] = await Promise.all([
     getActiveVehicle(c.env.DB, characterId),
     getAllFactions(c.env.DB),
     getStandings(c.env.DB, characterId),
     getChenBonus(c.env.DB, characterId),
     getActiveContracts(c.env.DB, characterId),
+    getDoneToday(c.env.DB, characterId),
   ]);
   const factionName = (id: string) => factions.find((f) => f.id === id)?.name ?? id;
 
@@ -462,6 +463,7 @@ missionRoutes.get('/available', async (c) => {
     const employer = mission.source_faction_id;
     const payBonus = (employer ? getPayBonus(standings.get(employer) ?? 0) : 0) + chenBonus + contractBonus(contracts, employer);
     const [extra] = extraItems(mission);
+    const repeat = repeatPay(doneToday.get(mission.id) ?? 0);
     const missing = Object.entries(parseReputationMap(mission.required_reputation)).find(
       ([factionId, value]) => (standings.get(factionId) ?? 0) < value
     );
@@ -473,6 +475,8 @@ missionRoutes.get('/available', async (c) => {
         ? parseReputationMap(mission.reputation_rewards)[employer] ?? 0
         : 0,
       standing_bonus: payBonus,
+      // Share of the pay and XP left after doing it today already
+      repeat_pay: repeat,
       contract_note: contractNote(contracts, employer),
       daily: mission.is_procedural === 1,
       extra: extra ? extras.get(extra) ?? null : null,
@@ -480,8 +484,8 @@ missionRoutes.get('/available', async (c) => {
         ? `Needs ${missing[1]} standing with ${factionName(missing[0])}. You have ${standings.get(missing[0]) ?? 0}.`
         : null,
       // Show modified rewards
-      effective_credits: Math.round(mission.base_credits * rewardMod * (1 + payBonus + WEATHER[weather].pay)),
-      effective_xp: Math.round(mission.base_xp * rewardMod),
+      effective_credits: Math.round(mission.base_credits * rewardMod * repeat * (1 + payBonus + WEATHER[weather].pay)),
+      effective_xp: Math.round(mission.base_xp * rewardMod * repeat),
       // Show danger level modification
       danger_modifier: dangerMod,
       danger_warning: dangerMod > 1.3 ? 'HIGH' : dangerMod > 1.0 ? 'ELEVATED' : null,
@@ -593,6 +597,7 @@ missionRoutes.get('/:id', async (c) => {
   const rewardMod = modifiers.get('MISSION_REWARD') || 1.0;
   const dangerMod = modifiers.get('ROUTE_DANGER') || 1.0;
   const timeMod = modifiers.get('ROUTE_TIME') || 1.0;
+  const repeat = repeatPay((await getDoneToday(c.env.DB, characterId)).get(mission.id) ?? 0);
 
   // Format event warnings
   const eventWarnings = activeEvents.map(e => ({
@@ -615,8 +620,9 @@ missionRoutes.get('/:id', async (c) => {
     data: {
       mission: {
         ...mission,
-        effective_credits: Math.round(mission.base_credits * rewardMod),
-        effective_xp: Math.round(mission.base_xp * rewardMod),
+        effective_credits: Math.round(mission.base_credits * rewardMod * repeat),
+        effective_xp: Math.round(mission.base_xp * rewardMod * repeat),
+        repeat_pay: repeat,
         effective_time_limit: mission.time_limit_minutes
           ? Math.round(mission.time_limit_minutes / timeMod)
           : null,
@@ -963,6 +969,11 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
   );
   creditMultiplier *= 1 - damagePenalty;
 
+  // The same mission again on one day pays less
+  const repeat = repeatPay((await getDoneToday(c.env.DB, characterId)).get(mission.id) ?? 0);
+  creditMultiplier *= repeat;
+  xpMultiplier *= repeat;
+
   // Early delivery bonus
   const elapsedMinutes = (Date.now() - new Date(instance.started_at ?? instance.accepted_at).getTime()) / 60000;
   const timeLimit = instance.time_limit_minutes ?? DEFAULT_TIME_LIMIT_MINUTES;
@@ -988,7 +999,7 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
   const weather = await getRunWeather(c.env.DB, instanceId);
   const weatherBonus = WEATHER[weather].pay;
 
-  // Apply all multipliers: outcome * time bonus * district events * standing, Chen, contracts and weather
+  // Apply all multipliers: outcome * repeat * time bonus * district events * standing, Chen, contracts and weather
   const finalCredits = Math.floor(
     mission.base_credits * creditMultiplier * timeBonusMultiplier * eventRewardMod * (1 + standingBonus + weatherBonus)
   );
@@ -1201,6 +1212,7 @@ missionRoutes.post('/:id/complete', zValidator('json', missionCompleteSchema), a
         eventBonus: eventRewardMod !== 1.0,
         eventMultiplier: eventRewardMod,
         standingBonus,
+        repeatPay: repeat,
         weather: weatherBonus > 0 ? { name: WEATHER[weather].name, bonus: weatherBonus } : null,
         extra: extraName,
         reputation,

@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATS } from '../../src/game/achievements';
-import { ERRANDS, riskOf } from '../../src/game/drones';
+import { DRONES, ERRANDS, flyErrand, riskOf, type DroneModel } from '../../src/game/drones';
 import app from '../../src/index';
 import { createMockEnv, createTestRequest } from '../helpers/mock-env';
 import { SqliteD1 } from '../helpers/sqlite-d1';
@@ -198,6 +198,12 @@ describe('errands', () => {
     await post(`${id}/send`, { errand: 'STREET' });
     for (const action of ['follow', 'repair', 'sell']) expect((await post(`${id}/${action}`)).code, action).toBe('AWAY');
     expect((await post(`${id}/send`, { errand: 'STREET' })).code).toBe('AWAY');
+  });
+
+  it('wears the Hornet half as much', () => {
+    const wear = (model: DroneModel, roll: number) => flyErrand(ERRANDS.STREET!, model, 0, 0, () => roll).damage;
+    expect([wear(DRONES.HORNET, 0.99), wear(DRONES.HORNET, 0)]).toEqual([2, 13]);
+    expect([wear(DRONES.MAGPIE, 0.99), wear(DRONES.MAGPIE, 0)]).toEqual([3, 25]);
   });
 
   it('is safer with Hacking', () => {

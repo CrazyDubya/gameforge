@@ -83,6 +83,8 @@ export interface Mission {
   reward: MissionReward;
   employer?: { id: string; name: string };
   standingBonus?: number;
+  /** Share of the pay left after doing it today already: 0.5 is half */
+  repeatPay?: number;
   contractNote?: { good: boolean; text: string };
   lockedReason?: string;
   /** Only there today */

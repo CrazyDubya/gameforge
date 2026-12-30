@@ -81,6 +81,11 @@ export function MissionDetail({
         {mission.employer && <p class={styles.description}>For {mission.employer.name}.</p>}
         {mission.lockedReason && <p class={styles.description}>{mission.lockedReason}</p>}
         {mission.daily && <p class={styles.description}>This job is only there today, and you can take it once.</p>}
+        {isAvailable && (mission.repeatPay ?? 1) < 1 && (
+          <p class={styles.description}>
+            You already did this today, so it pays {Math.round(mission.repeatPay! * 100)}%. Full pay again tomorrow.
+          </p>
+        )}
         {mission.extra && <p class={styles.description}>Plus a {mission.extra} if nothing breaks.</p>}
         {isAvailable && mission.contractNote && <p class={styles.description}>{mission.contractNote.text}</p>}
       </div>

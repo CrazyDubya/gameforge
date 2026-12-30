@@ -138,7 +138,13 @@ export const CARGO_DAMAGE_PER_FAILURE = 10;
 /** Pay is multiplied by this for arriving in under three quarters of the time. */
 export const EARLY_BONUS = 1.1;
 
+/** Share of pay and XP for doing the same standing mission again on one day. The last one goes for all after it. */
+const REPEAT_PAY = [1, 0.5, 0.25, 0.1];
+export const repeatPay = (doneToday: number) => REPEAT_PAY[doneToday] ?? REPEAT_PAY.at(-1)!;
+
 export const JOBS_PER_DAY = 3;
+/** Rises with what couriers can do: about two in three checks go well at every tier (`npm run balance`). */
+const CHECKS = [4, 4, 5, 5, 6, 7, 8, 9, 10, 12];
 const PAY = [130, 270, 520, 760, 1000];
 const XP = [45, 85, 140, 190, 240];
 const EXTRAS = ['item-medpatch', 'item-stim', 'item-trauma-kit'];
@@ -164,6 +170,7 @@ export interface Job {
   kg: number;
   km: number;
   minutes: number;
+  /** 1 to 10, for the badge on the card */
   difficulty: number;
   pay: number;
   xp: number;
@@ -183,7 +190,7 @@ export function jobsFor(day: string, tier: number): Job[] {
     const place = pick(PLACES, random);
     const km = 3 + tier + Math.floor(random() * 5);
     const harder = Math.floor(random() * 2);
-    const difficulty = Math.min(10, 3 + tier + harder);
+    const difficulty = CHECKS[tier - 1]! + harder;
     const check = ([skill, title, text]: [string, string, string]): JobStep =>
       ({ type: 'SKILL_CHECK', title, text, conditions: { skill, difficulty } });
     const trouble = tier >= 3 ? pick(TROUBLE.filter(([skill]) => skill !== t.check[0]), random) : null;
@@ -200,7 +207,7 @@ export function jobsFor(day: string, tier: number): Job[] {
       kg: t.kg,
       km,
       minutes: t.slack + 2 * km,
-      difficulty,
+      difficulty: Math.min(10, difficulty),
       pay: Math.round((scale(PAY, tier) * worth) / 5) * 5,
       xp: Math.round((scale(XP, tier) * worth) / 5) * 5,
       extra: n === 0 ? EXTRAS[Math.min(tier, EXTRAS.length) - 1]! : null,

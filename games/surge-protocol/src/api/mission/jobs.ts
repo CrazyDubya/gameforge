@@ -26,6 +26,18 @@ export async function getDailyJobs(db: D1Database, characterId: string, tier: nu
   return results;
 }
 
+/** How often the courier was paid for each mission today. */
+export async function getDoneToday(db: D1Database, characterId: string): Promise<Map<string, number>> {
+  const { results } = await db
+    .prepare(
+      `SELECT mission_definition_id AS id, COUNT(*) AS n FROM character_missions
+       WHERE character_id = ? AND status = 'COMPLETED' AND completed_at >= ? GROUP BY 1`
+    )
+    .bind(characterId, today())
+    .all<{ id: string; n: number }>();
+  return new Map(results.map((r) => [r.id, r.n]));
+}
+
 /** Why this courier cannot take the job, or null. */
 export async function jobProblem(
   db: D1Database,
